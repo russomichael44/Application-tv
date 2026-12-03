@@ -148,9 +148,9 @@ fun HomeScreen(onOpen: (ContentType) -> Unit, onPlaylists: () -> Unit, onSetting
 
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val wide = maxWidth >= 600.dp
+            val tileHeight = if (maxWidth >= 840.dp) 200.dp else 160.dp
             Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 if (wide) {
-                    val tileHeight = if (maxWidth >= 840.dp) 200.dp else 160.dp
                     Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                         mainTiles.forEachIndexed { index, tile ->
                             Tile(index, tile, Modifier.weight(1f).height(tileHeight), horizontal = false)
