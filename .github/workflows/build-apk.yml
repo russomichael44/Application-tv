@@ -41,15 +41,17 @@ jobs:
           name: ApplicationTV-apk
           path: ApplicationTV.apk
 
-      # Sur la branche principale, l'APK est aussi publié dans « Releases »,
-      # avec un lien de téléchargement direct (pratique sur TV avec l'app Downloader).
-      - name: Publier la version
-        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      # L'APK est publié dans « Releases » avec un lien de téléchargement direct, toujours à jour :
+      # https://github.com/<dépôt>/releases/latest/download/ApplicationTV.apk
+      - name: Publier l'APK (lien direct)
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "build-${{ github.run_number }}" ApplicationTV.apk \
+          gh release delete derniere-version --cleanup-tag --yes || true
+          gh release create derniere-version ApplicationTV.apk \
             --target "${{ github.sha }}" \
-            --title "Application TV – version ${{ github.run_number }}" \
-            --notes "APK compilé automatiquement depuis ${{ github.sha }}." \
+            --title "Application TV – dernière version" \
+            --notes "APK compilé automatiquement (build ${{ github.run_number }}, commit ${{ github.sha }}, branche ${{ github.ref_name }})." \
             --latest

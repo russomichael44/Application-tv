@@ -29,12 +29,11 @@ On y trouve aussi les infos du compte (expiration, connexions), l'adresse du ser
 
 ## Installer l'APK
 
-L'APK est compilé automatiquement par GitHub Actions à chaque envoi de code :
+L'APK est compilé automatiquement par GitHub Actions à chaque envoi de code et publié ici (lien direct, toujours à jour) :
 
-1. Onglet **Actions** du dépôt → dernière exécution « Compiler l'APK » → section **Artifacts** → `ApplicationTV-apk` (fichier zip contenant `ApplicationTV.apk`).
-2. Une fois le code fusionné sur la branche principale, l'APK est aussi publié dans **Releases**, avec ce lien direct toujours à jour :
-   `https://github.com/russomichael44/Application-tv/releases/latest/download/ApplicationTV.apk`
-   (sur Fire TV / Android TV : installer l'application *Downloader* et saisir ce lien).
+**https://github.com/russomichael44/Application-tv/releases/latest/download/ApplicationTV.apk**
+
+Sur Fire TV / Android TV : installer l'application *Downloader* et saisir ce lien.
 
 Sur l'appareil, autorisez l'installation d'applications de sources inconnues.
 
