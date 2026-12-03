@@ -2,7 +2,9 @@
 
 Application Android (téléphone, tablette, **Android TV / Google TV / Fire TV**) pour regarder un abonnement IPTV au format Xtream Codes.
 
-- **Connexion simple** : seulement l'identifiant et le mot de passe. Le serveur `http://pro.ipcover.lol:8080/` est déjà configuré (modifiable dans *Paramètres* si le fournisseur change d'adresse).
+- **Deux types de connexion** :
+  - **Xtream Codes** : URL du serveur (pré-remplie avec `http://pro.ipcover.lol:8080/`), nom d'utilisateur et mot de passe. Donne en plus le guide TV, les résumés et les infos de l'abonnement.
+  - **Lien M3U** : l'adresse d'une liste de lecture M3U/M3U8. Les chaînes, films et séries sont triés automatiquement par dossier (`group-title`), et les épisodes regroupés par série et saison. La liste est gardée 12 h sur l'appareil pour un démarrage rapide.
 - **Accueil** : TV en direct · Films · Séries · Paramètres.
 - **Tout est rangé par dossier** : en ouvrant « TV en direct », « Films » ou « Séries », on voit les dossiers (catégories) du fournisseur, puis leur contenu. Dossiers spéciaux « Favoris » et « Tout afficher ».
 - **Recherche** dans les dossiers et dans tout le contenu.
@@ -52,7 +54,7 @@ Avec Android Studio (ou JDK 17 + SDK Android) :
 
 ```
 app/src/main/java/com/applicationtv/iptv/
-├── data/        API Xtream (player_api.php), réglages, favoris, reprise de lecture
+├── data/        API Xtream (player_api.php), listes M3U, réglages, favoris, reprise de lecture
 ├── player/      Lecteur plein écran (Media3 / ExoPlayer) et file de lecture
 └── ui/          Écrans Compose : connexion, accueil, dossiers, contenu, fiches, paramètres
 ```

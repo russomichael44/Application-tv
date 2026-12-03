@@ -24,6 +24,8 @@ data class StreamItem(
     val added: Long,
     val rating: String?,
     val extension: String?,
+    /** Adresse de lecture directe (listes M3U) ; null = construite depuis le serveur Xtream. */
+    val url: String? = null,
 )
 
 data class AccountInfo(
@@ -49,6 +51,7 @@ data class VodInfo(
     val duration: String?,
     val rating: String?,
     val extension: String?,
+    val url: String? = null,
 )
 
 data class Episode(
@@ -60,6 +63,7 @@ data class Episode(
     val plot: String?,
     val duration: String?,
     val image: String?,
+    val url: String? = null,
 )
 
 data class SeriesDetails(

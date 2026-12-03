@@ -82,7 +82,8 @@ fun MovieDetailScreen(movieId: String, onBack: () -> Unit) {
     val playFocus = remember { FocusRequester() }
 
     fun play(fromBeginning: Boolean) {
-        Playback.start(context, listOf(Playback.movieItem(movieId, name, extension)), 0, fromBeginning)
+        val item = Playback.movieItem(movieId, name, extension, info?.url ?: cached?.url)
+        Playback.start(context, listOf(item), 0, fromBeginning)
     }
 
     if (load.state is LoadState.Loading && cached == null) {

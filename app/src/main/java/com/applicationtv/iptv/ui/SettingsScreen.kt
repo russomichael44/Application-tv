@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.People
@@ -70,6 +71,7 @@ import com.applicationtv.iptv.data.BufferSize
 import com.applicationtv.iptv.data.FolderSort
 import com.applicationtv.iptv.data.ItemSort
 import com.applicationtv.iptv.data.LiveFormat
+import com.applicationtv.iptv.data.LoginMode
 import com.applicationtv.iptv.data.PlayerChoice
 import com.applicationtv.iptv.data.Preferences
 import com.applicationtv.iptv.data.StreamUrls
@@ -96,6 +98,10 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit) {
     var confirmLogout by remember { mutableStateOf(false) }
     var server by remember { mutableStateOf(app.settings.serverUrl) }
     var savedServer by remember { mutableStateOf(app.settings.serverUrl) }
+    val isM3u = app.settings.loginMode == LoginMode.M3U
+    var editM3u by remember { mutableStateOf(false) }
+    var m3uDraft by remember { mutableStateOf(app.settings.m3uUrl) }
+    var savedM3u by remember { mutableStateOf(app.settings.m3uUrl) }
     val firstFocus = remember { FocusRequester() }
 
     fun update(new: Preferences) {
@@ -135,9 +141,12 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit) {
                     choose("Lecteur vidéo", PlayerChoice.entries.toTypedArray(), prefs.player, { it.label }) { prefs.copy(player = it) }
                 }
             }
-            item {
-                SettingRow(Icons.Filled.LiveTv, "Format des chaînes en direct", prefs.liveFormat.label) {
-                    choose("Format des chaînes en direct", LiveFormat.entries.toTypedArray(), prefs.liveFormat, { it.label }) { prefs.copy(liveFormat = it) }
+            if (!isM3u) {
+                // Avec une liste M3U, l'adresse de chaque chaîne est imposée par la liste.
+                item {
+                    SettingRow(Icons.Filled.LiveTv, "Format des chaînes en direct", prefs.liveFormat.label) {
+                        choose("Format des chaînes en direct", LiveFormat.entries.toTypedArray(), prefs.liveFormat, { it.label }) { prefs.copy(liveFormat = it) }
+                    }
                 }
             }
             item {
@@ -191,37 +200,54 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit) {
 
             // ------------------------------------------------------- Compte
             item { SectionTitle("Compte") }
-            item { InfoRow(Icons.Filled.Person, "Identifiant", account?.username ?: app.settings.username) }
-            item {
-                InfoRow(
-                    Icons.Filled.CheckCircle,
-                    "Statut",
-                    when (account?.status?.lowercase()) {
-                        null -> "—"
-                        "active" -> "Actif" + if (account?.isTrial == true) " (essai)" else ""
-                        else -> account?.status ?: "—"
-                    },
-                )
-            }
-            item {
-                InfoRow(
-                    Icons.Filled.DateRange,
-                    "Expiration",
-                    account?.expiresAt?.let { SimpleDateFormat("dd/MM/yyyy", Locale.FRANCE).format(Date(it * 1000)) }
-                        ?: if (account != null) "Illimité" else "—",
-                )
-            }
-            item {
-                InfoRow(
-                    Icons.Filled.People,
-                    "Connexions simultanées",
-                    account?.let { "${it.activeConnections ?: "0"} utilisée(s) sur ${it.maxConnections ?: "?"}" } ?: "—",
-                )
-            }
-            item {
-                SettingRow(Icons.Filled.Dns, "Adresse du serveur", savedServer) {
-                    server = savedServer
-                    editServer = true
+            item { InfoRow(Icons.Filled.Link, "Type de connexion", app.settings.loginMode.label) }
+            if (isM3u) {
+                item {
+                    SettingRow(Icons.Filled.Link, "Lien de la liste M3U", maskSecrets(savedM3u)) {
+                        m3uDraft = savedM3u
+                        editM3u = true
+                    }
+                }
+                item {
+                    InfoRow(
+                        Icons.Filled.Info,
+                        "Contenu de la liste",
+                        app.repository.m3uSummary() ?: "chargé à l'ouverture d'une rubrique",
+                    )
+                }
+            } else {
+                item { InfoRow(Icons.Filled.Person, "Identifiant", account?.username ?: app.settings.username) }
+                item {
+                    InfoRow(
+                        Icons.Filled.CheckCircle,
+                        "Statut",
+                        when (account?.status?.lowercase()) {
+                            null -> "—"
+                            "active" -> "Actif" + if (account?.isTrial == true) " (essai)" else ""
+                            else -> account?.status ?: "—"
+                        },
+                    )
+                }
+                item {
+                    InfoRow(
+                        Icons.Filled.DateRange,
+                        "Expiration",
+                        account?.expiresAt?.let { SimpleDateFormat("dd/MM/yyyy", Locale.FRANCE).format(Date(it * 1000)) }
+                            ?: if (account != null) "Illimité" else "—",
+                    )
+                }
+                item {
+                    InfoRow(
+                        Icons.Filled.People,
+                        "Connexions simultanées",
+                        account?.let { "${it.activeConnections ?: "0"} utilisée(s) sur ${it.maxConnections ?: "?"}" } ?: "—",
+                    )
+                }
+                item {
+                    SettingRow(Icons.Filled.Dns, "Adresse du serveur", savedServer) {
+                        server = savedServer
+                        editServer = true
+                    }
                 }
             }
             item {
@@ -333,11 +359,54 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit) {
         )
     }
 
+    if (editM3u) {
+        AlertDialog(
+            onDismissRequest = { editM3u = false },
+            title = { Text("Lien de la liste M3U") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "La liste sera téléchargée à nouveau avec ce lien.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    OutlinedTextField(
+                        value = m3uDraft,
+                        onValueChange = { m3uDraft = it },
+                        maxLines = 4,
+                        modifier = Modifier.widthIn(min = 280.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (m3uDraft.isNotBlank()) {
+                        app.settings.m3uUrl = m3uDraft
+                        savedM3u = app.settings.m3uUrl
+                        app.repository.clearCache()
+                    }
+                    editM3u = false
+                }) { Text("Enregistrer") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editM3u = false }) { Text("Annuler") }
+            },
+        )
+    }
+
     if (confirmLogout) {
         AlertDialog(
             onDismissRequest = { confirmLogout = false },
             title = { Text("Se déconnecter ?") },
-            text = { Text("Vous devrez saisir à nouveau votre mot de passe. Vos favoris et réglages sont conservés.") },
+            text = {
+                Text(
+                    if (isM3u) {
+                        "Vous devrez saisir à nouveau le lien M3U. Vos favoris et réglages sont conservés."
+                    } else {
+                        "Vous devrez saisir à nouveau votre mot de passe. Vos favoris et réglages sont conservés."
+                    },
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmLogout = false
@@ -433,3 +502,7 @@ private fun InfoRow(icon: ImageVector, title: String, value: String) {
         Text(value, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/** Masque le mot de passe contenu dans un lien (ex. « password=•••• »). */
+private fun maskSecrets(link: String): String =
+    Regex("(?i)(password|pass|pwd)=([^&]+)").replace(link) { "${it.groupValues[1]}=••••" }

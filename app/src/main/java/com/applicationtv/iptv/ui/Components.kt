@@ -55,8 +55,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.applicationtv.iptv.data.AccessDeniedException
 import com.applicationtv.iptv.data.AccountStatusException
 import com.applicationtv.iptv.data.AuthException
+import com.applicationtv.iptv.data.EmptyPlaylistException
 import com.applicationtv.iptv.data.HttpStatusException
 import com.applicationtv.iptv.data.InvalidServerException
 import kotlinx.coroutines.CancellationException
@@ -101,7 +103,9 @@ fun Throwable.toUserMessage(): String = when (this) {
         "banned" -> "Votre compte a été suspendu. Contactez votre fournisseur."
         else -> "Votre compte est désactivé. Contactez votre fournisseur."
     }
-    is InvalidServerException -> "L'adresse du serveur est invalide."
+    is InvalidServerException -> "L'adresse saisie est invalide (elle doit commencer par http:// ou https://)."
+    is AccessDeniedException -> "Accès refusé par le serveur : lien invalide ou abonnement expiré."
+    is EmptyPlaylistException -> "Aucune chaîne trouvée : ce lien ne semble pas être une liste M3U valide."
     is HttpStatusException -> "Le serveur a répondu avec une erreur (code $code)."
     is UnknownHostException -> "Serveur introuvable. Vérifiez votre connexion Internet."
     is SocketTimeoutException -> "Le serveur met trop de temps à répondre. Réessayez."

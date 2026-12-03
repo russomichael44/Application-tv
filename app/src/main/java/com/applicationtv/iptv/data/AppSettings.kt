@@ -2,6 +2,12 @@ package com.applicationtv.iptv.data
 
 import android.content.Context
 
+/** Type de connexion choisi sur l'écran d'accueil. */
+enum class LoginMode(val label: String) {
+    XTREAM("Xtream Codes"),
+    M3U("Lien M3U"),
+}
+
 enum class PlayerChoice(val label: String) {
     INTERNAL("Lecteur intégré"),
     EXTERNAL("Lecteur externe (VLC, MX Player…)"),
@@ -67,16 +73,40 @@ class AppSettings(context: Context) {
     val username: String get() = prefs.getString(KEY_USER, "") ?: ""
     val password: String get() = prefs.getString(KEY_PASS, "") ?: ""
 
-    val isLoggedIn: Boolean get() = username.isNotEmpty() && password.isNotEmpty()
+    val loginMode: LoginMode get() = enumPref(KEY_MODE, LoginMode.XTREAM)
+
+    /** Lien de la liste M3U (mode « Lien M3U »). */
+    var m3uUrl: String
+        get() = prefs.getString(KEY_M3U, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_M3U, value.trim()).apply()
+
+    val isLoggedIn: Boolean
+        get() = when (loginMode) {
+            LoginMode.XTREAM -> username.isNotEmpty() && password.isNotEmpty()
+            LoginMode.M3U -> m3uUrl.isNotEmpty()
+        }
 
     val credentials: Credentials get() = Credentials(serverUrl, username, password)
 
-    fun saveCredentials(username: String, password: String) {
-        prefs.edit().putString(KEY_USER, username).putString(KEY_PASS, password).apply()
+    fun saveXtream(server: String, username: String, password: String) {
+        prefs.edit()
+            .putString(KEY_MODE, LoginMode.XTREAM.name)
+            .putString(KEY_SERVER, server.trim())
+            .putString(KEY_USER, username)
+            .putString(KEY_PASS, password)
+            .apply()
     }
 
+    fun saveM3u(url: String) {
+        prefs.edit()
+            .putString(KEY_MODE, LoginMode.M3U.name)
+            .putString(KEY_M3U, url.trim())
+            .apply()
+    }
+
+    /** Déconnexion : le mot de passe et le lien M3U sont oubliés (l'identifiant et le serveur restent pré-remplis). */
     fun logout() {
-        prefs.edit().remove(KEY_PASS).apply()
+        prefs.edit().remove(KEY_PASS).remove(KEY_M3U).apply()
     }
 
     var preferences: Preferences
@@ -124,5 +154,7 @@ class AppSettings(context: Context) {
         private const val KEY_SERVER = "server"
         private const val KEY_USER = "username"
         private const val KEY_PASS = "password"
+        private const val KEY_MODE = "login_mode"
+        private const val KEY_M3U = "m3u_url"
     }
 }

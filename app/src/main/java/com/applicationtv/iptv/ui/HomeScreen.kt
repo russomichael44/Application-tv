@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.applicationtv.iptv.IptvApplication
 import com.applicationtv.iptv.data.AccountInfo
 import com.applicationtv.iptv.data.ContentType
+import com.applicationtv.iptv.data.LoginMode
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -102,7 +103,11 @@ fun HomeScreen(onOpen: (ContentType) -> Unit, onSettings: () -> Unit) {
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            accountSummary(account, app.settings.username),
+            if (app.settings.loginMode == LoginMode.M3U) {
+                "Connecté avec un lien M3U" + (app.repository.m3uSummary()?.let { " · $it" } ?: "")
+            } else {
+                accountSummary(account, app.settings.username)
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

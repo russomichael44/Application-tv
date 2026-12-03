@@ -46,18 +46,18 @@ object Playback {
                 progressKey = null,
                 title = it.name,
                 subtitle = it.num.takeIf { n -> n > 0 }?.toString(),
-                url = StreamUrls.live(credentials, it.id, hls),
+                url = it.url ?: StreamUrls.live(credentials, it.id, hls),
                 isLive = true,
                 streamId = it.id,
             )
         }
     }
 
-    fun movieItem(id: String, name: String, extension: String?) = PlayItem(
+    fun movieItem(id: String, name: String, extension: String?, directUrl: String?) = PlayItem(
         progressKey = PlaybackProgress.movieKey(id),
         title = name,
         subtitle = null,
-        url = app.repository.movieUrl(id, extension),
+        url = directUrl ?: app.repository.movieUrl(id, extension),
         isLive = false,
         streamId = id,
     )
@@ -72,7 +72,7 @@ object Playback {
             progressKey = PlaybackProgress.episodeKey(episode.id),
             title = "${series.name} · ${episodeCode(episode)}",
             subtitle = episode.title,
-            url = StreamUrls.episode(credentials, episode.id, episode.extension),
+            url = episode.url ?: StreamUrls.episode(credentials, episode.id, episode.extension),
             isLive = false,
             streamId = episode.id,
         )

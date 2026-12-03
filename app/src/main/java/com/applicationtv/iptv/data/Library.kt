@@ -5,11 +5,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Favoris (chaînes, films, séries), enregistrés sur l'appareil. */
-class Favorites(context: Context) {
+/**
+ * Favoris (chaînes, films, séries), enregistrés sur l'appareil.
+ * Ils sont séparés par type de connexion ([keyPrefix]) : ceux d'une liste M3U
+ * ne se mélangent pas avec ceux du serveur Xtream.
+ */
+class Favorites(context: Context, private val keyPrefix: () -> String) {
 
     private val prefs = context.getSharedPreferences("favorites", Context.MODE_PRIVATE)
-    private val cache = HashMap<ContentType, MutableList<StreamItem>>()
+    private val cache = HashMap<String, MutableList<StreamItem>>()
 
     /** Incrémenté à chaque modification pour rafraîchir l'interface. */
     val version = mutableIntStateOf(0)
@@ -31,8 +35,10 @@ class Favorites(context: Context) {
         version.intValue++
     }
 
-    private fun load(type: ContentType): MutableList<StreamItem> = cache.getOrPut(type) {
-        val raw = prefs.getString(type.name, null) ?: return@getOrPut mutableListOf()
+    private fun key(type: ContentType) = keyPrefix() + type.name
+
+    private fun load(type: ContentType): MutableList<StreamItem> = cache.getOrPut(key(type)) {
+        val raw = prefs.getString(key(type), null) ?: return@getOrPut mutableListOf()
         try {
             val array = JSONArray(raw)
             MutableList(array.length()) { i -> array.getJSONObject(i).toItem(type) }
@@ -44,7 +50,7 @@ class Favorites(context: Context) {
     private fun save(type: ContentType, list: List<StreamItem>) {
         val array = JSONArray()
         list.forEach { array.put(it.toJson()) }
-        prefs.edit().putString(type.name, array.toString()).apply()
+        prefs.edit().putString(key(type), array.toString()).apply()
     }
 
     private fun StreamItem.toJson() = JSONObject()
@@ -56,6 +62,7 @@ class Favorites(context: Context) {
         .put("added", added)
         .put("rating", rating ?: "")
         .put("ext", extension ?: "")
+        .put("url", url ?: "")
 
     private fun JSONObject.toItem(type: ContentType) = StreamItem(
         type = type,
@@ -67,6 +74,7 @@ class Favorites(context: Context) {
         added = optLong("added"),
         rating = optString("rating").ifEmpty { null },
         extension = optString("ext").ifEmpty { null },
+        url = optString("url").ifEmpty { null },
     )
 }
 

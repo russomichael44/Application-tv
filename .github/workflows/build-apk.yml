@@ -26,11 +26,11 @@ jobs:
           # Garde les dépendances en cache sur toutes les branches.
           cache-read-only: false
 
-      - name: Compiler l'APK
+      - name: Tester et compiler l'APK
         run: |
           chmod +x gradlew
           # Une deuxième tentative en cas d'erreur réseau passagère (ex. Maven Central saturé).
-          ./gradlew --no-daemon --stacktrace assembleRelease || { sleep 30; ./gradlew --no-daemon --stacktrace assembleRelease; }
+          ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleRelease || { sleep 30; ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleRelease; }
 
       - name: Renommer l'APK
         run: cp app/build/outputs/apk/release/app-release.apk ApplicationTV.apk

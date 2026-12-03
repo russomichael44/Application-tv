@@ -13,11 +13,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -40,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -49,53 +53,81 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.applicationtv.iptv.IptvApplication
-import com.applicationtv.iptv.data.AccountStatusException
 import com.applicationtv.iptv.data.AppSettings
-import com.applicationtv.iptv.data.AuthException
+import com.applicationtv.iptv.data.LoginMode
 import com.applicationtv.iptv.data.StreamUrls
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/** Connexion : seulement l'identifiant et le mot de passe (le serveur est déjà configuré). */
+/**
+ * Connexion, au choix :
+ *  - Xtream Codes : adresse du serveur (pré-remplie), identifiant et mot de passe ;
+ *  - Lien M3U : l'adresse de la liste de lecture.
+ */
 @Composable
 fun LoginScreen(onLoggedIn: () -> Unit) {
     val app = IptvApplication.instance
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
 
+    var mode by rememberSaveable { mutableStateOf(app.settings.loginMode) }
+    var server by rememberSaveable { mutableStateOf(app.settings.serverUrl) }
     var username by rememberSaveable { mutableStateOf(app.settings.username) }
     var password by rememberSaveable { mutableStateOf("") }
-    var server by rememberSaveable { mutableStateOf(app.settings.serverUrl) }
+    var m3uUrl by rememberSaveable { mutableStateOf(app.settings.m3uUrl) }
     var showPassword by remember { mutableStateOf(false) }
-    var showServer by rememberSaveable { mutableStateOf(false) }
-    var serverProblem by rememberSaveable { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun submit() {
         if (loading) return
-        val user = username.trim()
-        if (user.isEmpty() || password.isEmpty()) {
-            error = "Saisissez votre identifiant et votre mot de passe."
-            return
-        }
-        focusManager.clearFocus()
-        loading = true
         error = null
-        scope.launch {
-            try {
-                val serverUrl = StreamUrls.base(server) + "/"
-                app.repository.login(serverUrl, user, password)
-                app.settings.serverUrl = serverUrl
-                app.settings.saveCredentials(user, password)
-                onLoggedIn()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                error = e.toUserMessage()
-                serverProblem = e !is AuthException && e !is AccountStatusException
-            } finally {
-                loading = false
+        when (mode) {
+            LoginMode.XTREAM -> {
+                val user = username.trim()
+                if (server.isBlank() || user.isEmpty() || password.isEmpty()) {
+                    error = "Saisissez l'URL du serveur, votre identifiant et votre mot de passe."
+                    return
+                }
+                focusManager.clearFocus()
+                loading = true
+                scope.launch {
+                    try {
+                        val serverUrl = StreamUrls.base(server) + "/"
+                        app.repository.loginXtream(serverUrl, user, password)
+                        app.settings.saveXtream(serverUrl, user, password)
+                        onLoggedIn()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        error = e.toUserMessage()
+                    } finally {
+                        loading = false
+                    }
+                }
+            }
+            LoginMode.M3U -> {
+                val url = m3uUrl.trim()
+                if (url.isEmpty()) {
+                    error = "Saisissez le lien de votre liste M3U."
+                    return
+                }
+                focusManager.clearFocus()
+                loading = true
+                scope.launch {
+                    try {
+                        app.repository.loginM3u(url)
+                        app.settings.saveM3u(url)
+                        onLoggedIn()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        error = e.toUserMessage()
+                    } finally {
+                        loading = false
+                    }
+                }
             }
         }
     }
@@ -108,7 +140,7 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 460.dp)
+                .widthIn(max = 520.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(32.dp),
@@ -119,7 +151,7 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
                 Icons.Filled.LiveTv,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(72.dp),
+                modifier = Modifier.size(64.dp),
             )
             Text(
                 "Application TV",
@@ -127,51 +159,116 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                "Connectez-vous avec les identifiants de votre abonnement IPTV.",
+                "Choisissez votre type de connexion.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.height(8.dp))
 
-            OutlinedTextField(
-                value = username,
-                onValueChange = { username = it },
-                label = { Text("Identifiant") },
-                singleLine = true,
+            // Choix du mode
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Next),
-                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-            )
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text("Mot de passe") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
-                    IconButton(onClick = { showPassword = !showPassword }) {
-                        Icon(
-                            if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                            contentDescription = if (showPassword) "Masquer" else "Afficher",
-                        )
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ModeTab(
+                    label = "Xtream Codes",
+                    icon = Icons.Filled.Dns,
+                    selected = mode == LoginMode.XTREAM,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    mode = LoginMode.XTREAM
+                    error = null
+                }
+                ModeTab(
+                    label = "Lien M3U",
+                    icon = Icons.Filled.Link,
+                    selected = mode == LoginMode.M3U,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    mode = LoginMode.M3U
+                    error = null
+                }
+            }
+
+            when (mode) {
+                LoginMode.XTREAM -> {
+                    OutlinedTextField(
+                        value = server,
+                        onValueChange = { server = it },
+                        label = { Text("URL du serveur") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                    )
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it },
+                        label = { Text("Nom d'utilisateur") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Mot de passe") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showPassword = !showPassword }) {
+                                Icon(
+                                    if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = if (showPassword) "Masquer" else "Afficher",
+                                )
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { submit() }),
+                    )
+                    if (StreamUrls.base(server) != StreamUrls.base(AppSettings.DEFAULT_SERVER)) {
+                        TextButton(onClick = { server = AppSettings.DEFAULT_SERVER }) {
+                            Text("Remettre l'URL par défaut")
+                        }
                     }
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { submit() }),
-            )
-
-            if (showServer) {
-                OutlinedTextField(
-                    value = server,
-                    onValueChange = { server = it },
-                    label = { Text("Adresse du serveur") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submit() }),
-                )
+                }
+                LoginMode.M3U -> {
+                    OutlinedTextField(
+                        value = m3uUrl,
+                        onValueChange = { m3uUrl = it },
+                        label = { Text("Lien M3U") },
+                        placeholder = { Text("http://…/get.php?username=…&password=…&type=m3u_plus") },
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { submit() }),
+                    )
+                    Text(
+                        "Les chaînes, films et séries de la liste sont rangés automatiquement par dossier.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    // Un lien « get.php?username=…&password=… » vient d'un serveur Xtream :
+                    // le mode Xtream Codes donne en plus le guide TV et les résumés.
+                    xtreamFromM3u(m3uUrl)?.let { (detectedServer, detectedUser, detectedPass) ->
+                        TextButton(onClick = {
+                            server = detectedServer
+                            username = detectedUser
+                            password = detectedPass
+                            mode = LoginMode.XTREAM
+                            error = null
+                        }) {
+                            Text(
+                                "Ce lien vient d'un serveur Xtream : utiliser plutôt le mode Xtream Codes " +
+                                    "(guide TV, résumés des films)",
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
             }
 
             error?.let {
@@ -185,28 +282,63 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                    Text("Connexion en cours…")
+                    Text(
+                        if (mode == LoginMode.M3U) "Téléchargement de la liste…" else "Connexion en cours…",
+                    )
                 }
             } else {
                 ActionButton(
-                    text = "Se connecter",
+                    text = if (mode == LoginMode.M3U) "Charger la liste" else "Se connecter",
                     icon = Icons.AutoMirrored.Filled.Login,
                     onClick = { submit() },
                     primary = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-
-            if (serverProblem && !showServer) {
-                TextButton(onClick = { showServer = true }) {
-                    Text("Modifier l'adresse du serveur")
-                }
-            }
-            if (showServer) {
-                TextButton(onClick = { server = AppSettings.DEFAULT_SERVER }) {
-                    Text("Rétablir le serveur par défaut")
-                }
-            }
         }
     }
+}
+
+@Composable
+private fun ModeTab(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    FocusCard(
+        onClick = onClick,
+        modifier = modifier.height(56.dp),
+        shape = RoundedCornerShape(28.dp),
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+        focusedColor = if (selected) Color(0xFF7BA3FF) else AppColors.Focused,
+        focusScale = 1.05f,
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, contentDescription = null, tint = Color.White)
+            Spacer(Modifier.size(8.dp))
+            Text(
+                label,
+                color = Color.White,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** Serveur, identifiant et mot de passe contenus dans un lien M3U Xtream (get.php), s'il y en a. */
+internal fun xtreamFromM3u(link: String): Triple<String, String, String>? {
+    val url = link.trim().toHttpUrlOrNull() ?: return null
+    if (!url.encodedPath.endsWith("get.php")) return null
+    val user = url.queryParameter("username")?.takeIf { it.isNotBlank() } ?: return null
+    val pass = url.queryParameter("password")?.takeIf { it.isNotBlank() } ?: return null
+    val defaultPort = if (url.scheme == "https") 443 else 80
+    val port = if (url.port != defaultPort) ":${url.port}" else ""
+    return Triple("${url.scheme}://${url.host}$port/", user, pass)
 }
