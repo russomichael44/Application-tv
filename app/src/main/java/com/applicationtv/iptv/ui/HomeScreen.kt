@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +39,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.applicationtv.iptv.IptvApplication
 import com.applicationtv.iptv.data.AccountInfo
@@ -54,17 +56,19 @@ private data class HomeTile(
     val colors: List<Color>,
 )
 
-private val homeTiles = listOf(
+private val mainTiles = listOf(
     HomeTile(ContentType.LIVE, "TV en direct", Icons.Filled.LiveTv, AppColors.Live),
     HomeTile(ContentType.MOVIE, "Films", Icons.Filled.Movie, AppColors.Movies),
     HomeTile(ContentType.SERIES, "Séries", Icons.Filled.VideoLibrary, AppColors.Series),
-    HomeTile(null, "Paramètres", Icons.Filled.Settings, AppColors.Settings),
 )
+private val playlistsTile = HomeTile(null, "Mes playlists", Icons.Filled.Subscriptions, AppColors.Playlists)
+private val settingsTile = HomeTile(null, "Paramètres", Icons.Filled.Settings, AppColors.Settings)
 
-/** Accueil : TV en direct, Films, Séries et Paramètres. */
+/** Accueil : TV en direct, Films, Séries, Playlists et Paramètres. */
 @Composable
-fun HomeScreen(onOpen: (ContentType) -> Unit, onSettings: () -> Unit) {
+fun HomeScreen(onOpen: (ContentType) -> Unit, onPlaylists: () -> Unit, onSettings: () -> Unit) {
     val app = IptvApplication.instance
+    val playlist = app.settings.activePlaylist
     var account by remember { mutableStateOf(app.repository.account) }
     var lastTile by rememberSaveable { mutableStateOf(0) }
     val focus = remember { FocusRequester() }
@@ -80,6 +84,24 @@ fun HomeScreen(onOpen: (ContentType) -> Unit, onSettings: () -> Unit) {
     }
     LaunchedEffect(Unit) { focus.requestFocusSafely() }
 
+    @Composable
+    fun Tile(index: Int, tile: HomeTile, modifier: Modifier, horizontal: Boolean) {
+        HomeTileCard(
+            tile = tile,
+            modifier = modifier,
+            horizontal = horizontal,
+            focusRequester = if (index == lastTile) focus else null,
+            onClick = {
+                lastTile = index
+                when {
+                    tile.type != null -> onOpen(tile.type)
+                    tile === playlistsTile -> onPlaylists()
+                    else -> onSettings()
+                }
+            },
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -94,48 +116,54 @@ fun HomeScreen(onOpen: (ContentType) -> Unit, onSettings: () -> Unit) {
                 modifier = Modifier.size(40.dp),
             )
             Spacer(Modifier.width(12.dp))
-            Text(
-                "Application TV",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f),
-            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Application TV",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (playlist != null) {
+                    Text(
+                        "Playlist : ${playlist.name}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(6.dp))
         Text(
             if (app.settings.loginMode == LoginMode.M3U) {
-                "Connecté avec un lien M3U" + (app.repository.m3uSummary()?.let { " · $it" } ?: "")
+                "Liste M3U" + (app.repository.m3uSummary()?.let { " · $it" } ?: "")
             } else {
                 accountSummary(account, app.settings.username)
             },
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = AppColors.TextSecondary,
         )
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(28.dp))
 
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val columns = when {
-                maxWidth >= 720.dp -> 4
-                else -> 2
-            }
-            val tileHeight = if (columns == 4) 210.dp else 150.dp
+            val wide = maxWidth >= 600.dp
             Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                homeTiles.withIndex().chunked(columns).forEach { row ->
+                if (wide) {
+                    val tileHeight = if (maxWidth >= 840.dp) 200.dp else 160.dp
                     Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        row.forEach { (index, tile) ->
-                            HomeTileCard(
-                                tile = tile,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(tileHeight),
-                                focusRequester = if (index == lastTile) focus else null,
-                                onClick = {
-                                    lastTile = index
-                                    if (tile.type != null) onOpen(tile.type) else onSettings()
-                                },
-                            )
+                        mainTiles.forEachIndexed { index, tile ->
+                            Tile(index, tile, Modifier.weight(1f).height(tileHeight), horizontal = false)
                         }
                     }
+                } else {
+                    mainTiles.forEachIndexed { index, tile ->
+                        Tile(index, tile, Modifier.fillMaxWidth().height(96.dp), horizontal = true)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    Tile(3, playlistsTile, Modifier.weight(1f).height(if (wide) 92.dp else 80.dp), horizontal = true)
+                    Tile(4, settingsTile, Modifier.weight(1f).height(if (wide) 92.dp else 80.dp), horizontal = true)
                 }
             }
         }
@@ -143,8 +171,8 @@ fun HomeScreen(onOpen: (ContentType) -> Unit, onSettings: () -> Unit) {
         Spacer(Modifier.height(28.dp))
         Text(
             "Astuce : utilisez les flèches de la télécommande pour vous déplacer et OK pour valider.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+            color = AppColors.TextSecondary,
         )
     }
 }
@@ -153,6 +181,7 @@ fun HomeScreen(onOpen: (ContentType) -> Unit, onSettings: () -> Unit) {
 private fun HomeTileCard(
     tile: HomeTile,
     modifier: Modifier,
+    horizontal: Boolean,
     focusRequester: FocusRequester?,
     onClick: () -> Unit,
 ) {
@@ -167,22 +196,37 @@ private fun HomeTileCard(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Brush.linearGradient(tile.colors)),
-            contentAlignment = Alignment.Center,
+            contentAlignment = if (horizontal) Alignment.CenterStart else Alignment.Center,
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    tile.icon,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(56.dp),
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    tile.label,
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
+            if (horizontal) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(tile.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp))
+                    Spacer(Modifier.width(16.dp))
+                    Text(
+                        tile.label,
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(tile.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(56.dp))
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        tile.label,
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

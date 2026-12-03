@@ -5,7 +5,6 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import com.applicationtv.iptv.data.AppSettings
 import com.applicationtv.iptv.data.Favorites
-import com.applicationtv.iptv.data.LoginMode
 import com.applicationtv.iptv.data.PlaybackProgress
 import com.applicationtv.iptv.data.Repository
 
@@ -25,8 +24,19 @@ class IptvApplication : Application(), ImageLoaderFactory {
         instance = this
         settings = AppSettings(this)
         repository = Repository(settings, cacheDir)
-        favorites = Favorites(this) { if (settings.loginMode == LoginMode.M3U) "m3u_" else "" }
-        progress = PlaybackProgress(this)
+        val prefix = { AppSettings.storagePrefix(settings.activePlaylist?.id) }
+        favorites = Favorites(this, prefix)
+        progress = PlaybackProgress(this, prefix)
+    }
+
+    /** Supprime une playlist avec ses favoris, son historique et sa liste en cache. */
+    fun deletePlaylist(id: String) {
+        val playlist = settings.playlists.firstOrNull { it.id == id } ?: return
+        val prefix = AppSettings.storagePrefix(id)
+        favorites.clearPlaylist(prefix)
+        progress.clearPlaylist(prefix)
+        repository.forget(playlist)
+        settings.removePlaylist(id)
     }
 
     /** Les logos et affiches sont gardés en cache, même sans en-têtes de cache côté serveur. */

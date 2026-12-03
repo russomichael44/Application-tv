@@ -133,8 +133,8 @@ suspend fun FocusRequester.requestFocusSafely() {
 // ---------------------------------------------------------------- Éléments
 
 /**
- * Carte cliquable bien visible à la télécommande : agrandie et entourée
- * de blanc lorsqu'elle a le focus.
+ * Carte cliquable bien visible à la télécommande : agrandie, colorée et
+ * entourée de blanc lorsqu'elle a le focus.
  */
 @Composable
 fun FocusCard(
@@ -142,10 +142,11 @@ fun FocusCard(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(12.dp),
     color: Color = MaterialTheme.colorScheme.surface,
-    focusedColor: Color = AppColors.Focused,
+    focusedColor: Color = LocalPalette.current.accent,
     focusRequester: FocusRequester? = null,
     focusScale: Float = 1.04f,
     contentAlignment: Alignment = Alignment.TopStart,
+    contentColor: Color = Color.White,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -161,6 +162,8 @@ fun FocusCard(
             },
         shape = shape,
         color = if (focused) focusedColor else color,
+        // Texte toujours blanc : bien lisible, que la carte soit sélectionnée ou non.
+        contentColor = contentColor,
         border = if (focused) BorderStroke(3.dp, Color.White) else null,
         interactionSource = interaction,
     ) {
@@ -183,8 +186,8 @@ fun ActionButton(
         onClick = onClick,
         modifier = modifier.height(52.dp),
         shape = RoundedCornerShape(26.dp),
-        color = if (primary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-        focusedColor = if (primary) Color(0xFF7BA3FF) else AppColors.Focused,
+        color = if (primary) LocalPalette.current.accent else MaterialTheme.colorScheme.surfaceVariant,
+        focusedColor = if (primary) LocalPalette.current.accentFocused else LocalPalette.current.accent,
         focusRequester = focusRequester,
         focusScale = 1.06f,
         contentAlignment = Alignment.Center,
@@ -336,16 +339,18 @@ fun RemoteImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     fallbackText: String? = null,
+    placeholderColor: Color = MaterialTheme.colorScheme.surfaceVariant,
 ) {
     Box(
-        modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+        modifier.background(placeholderColor),
         contentAlignment = Alignment.Center,
     ) {
         if (fallbackText != null) {
             Text(
                 fallbackText.trim().take(2).uppercase(),
                 style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.Bold,
+                color = AppColors.TextSecondary,
             )
         }
         if (!url.isNullOrBlank()) {

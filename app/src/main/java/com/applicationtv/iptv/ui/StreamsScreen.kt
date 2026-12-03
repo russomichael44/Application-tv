@@ -3,6 +3,8 @@ package com.applicationtv.iptv.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,9 +14,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -171,69 +175,86 @@ private fun ChannelList(
 ) {
     val app = IptvApplication.instance
     val listState = rememberLazyListState()
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        itemsIndexed(channels) { index, channel ->
-            val favorite = app.favorites.isFavorite(ContentType.LIVE, channel.id)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(68.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                FocusCard(
-                    onClick = { onPlay(index) },
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Grand écran (TV, tablette) : textes et logos plus grands.
+        val large = maxWidth >= 600.dp
+        val nameStyle = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium
+        val logoWidth = if (large) 96.dp else 72.dp
+        val logoHeight = if (large) 60.dp else 48.dp
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            itemsIndexed(channels) { index, channel ->
+                val favorite = app.favorites.isFavorite(ContentType.LIVE, channel.id)
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    focusRequester = requesterFor(index),
-                    focusScale = 1.02f,
-                    contentAlignment = Alignment.CenterStart,
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    FocusCard(
+                        onClick = { onPlay(index) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = if (large) 84.dp else 72.dp),
+                        focusRequester = requesterFor(index),
+                        focusScale = 1.02f,
+                        contentAlignment = Alignment.CenterStart,
                     ) {
-                        Text(
-                            channel.num.toString(),
-                            modifier = Modifier.width(48.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        RemoteImage(
-                            url = channel.image,
-                            modifier = Modifier
-                                .size(width = 64.dp, height = 44.dp)
-                                .clipRounded(6),
-                            contentScale = ContentScale.Fit,
-                            fallbackText = channel.name,
-                        )
-                        Spacer(Modifier.width(16.dp))
-                        Text(
-                            channel.name,
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (channel.num > 0) {
+                                Text(
+                                    channel.num.toString(),
+                                    modifier = Modifier.widthIn(min = if (large) 56.dp else 40.dp),
+                                    color = Color.White.copy(alpha = 0.8f),
+                                    style = nameStyle,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            // Logo sur un fond clair : les logos sombres restent visibles.
+                            RemoteImage(
+                                url = channel.image,
+                                modifier = Modifier
+                                    .size(width = logoWidth, height = logoHeight)
+                                    .clipRounded(8),
+                                contentScale = ContentScale.Fit,
+                                fallbackText = channel.name,
+                                placeholderColor = Color.White.copy(alpha = 0.14f),
+                            )
+                            Spacer(Modifier.width(16.dp))
+                            Text(
+                                channel.name,
+                                modifier = Modifier.weight(1f),
+                                style = nameStyle,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    FocusCard(
+                        onClick = { app.favorites.toggle(channel) },
+                        modifier = Modifier
+                            .width(if (large) 76.dp else 60.dp)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            if (favorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                            contentDescription = if (favorite) "Retirer des favoris" else "Ajouter aux favoris",
+                            tint = if (favorite) AppColors.Gold else Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(30.dp),
                         )
                     }
-                }
-                FocusCard(
-                    onClick = { app.favorites.toggle(channel) },
-                    modifier = Modifier
-                        .width(68.dp)
-                        .fillMaxHeight(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        if (favorite) Icons.Filled.Star else Icons.Filled.StarBorder,
-                        contentDescription = if (favorite) "Retirer des favoris" else "Ajouter aux favoris",
-                        tint = if (favorite) AppColors.Gold else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
         }
@@ -248,7 +269,7 @@ private fun PosterGrid(
 ) {
     val gridState = rememberLazyGridState()
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(150.dp),
+        columns = GridCells.Adaptive(160.dp),
         state = gridState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
@@ -295,8 +316,10 @@ private fun PosterCard(item: StreamItem, focusRequester: FocusRequester?, onClic
             }
             Text(
                 item.name,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
                 maxLines = 2,
                 minLines = 2,
                 overflow = TextOverflow.Ellipsis,

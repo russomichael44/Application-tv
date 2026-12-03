@@ -1,7 +1,10 @@
 package com.applicationtv.iptv.ui
 
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,18 +15,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.History
@@ -32,6 +35,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.OndemandVideo
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.RadioButtonChecked
@@ -39,12 +43,12 @@ import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,17 +60,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.applicationtv.iptv.BuildConfig
 import com.applicationtv.iptv.IptvApplication
-import com.applicationtv.iptv.data.AppSettings
 import com.applicationtv.iptv.data.AspectMode
 import com.applicationtv.iptv.data.AudioLanguage
+import com.applicationtv.iptv.data.BackgroundTheme
 import com.applicationtv.iptv.data.BufferSize
 import com.applicationtv.iptv.data.FolderSort
 import com.applicationtv.iptv.data.ItemSort
@@ -74,7 +79,7 @@ import com.applicationtv.iptv.data.LiveFormat
 import com.applicationtv.iptv.data.LoginMode
 import com.applicationtv.iptv.data.PlayerChoice
 import com.applicationtv.iptv.data.Preferences
-import com.applicationtv.iptv.data.StreamUrls
+import com.applicationtv.iptv.data.TextSize
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -86,27 +91,21 @@ private class ChoiceDialog(
     val onSelect: (Int) -> Unit,
 )
 
-/** Paramètres : réglages de lecture, affichage et compte. */
+/** Paramètres : apparence, playlist, réglages de lecture et affichage des listes. */
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onPlaylists: () -> Unit, onEditPlaylist: (String) -> Unit) {
     val app = IptvApplication.instance
     val context = LocalContext.current
-    var prefs by remember { mutableStateOf(app.settings.preferences) }
+    val prefs = app.settings.preferences
+    val playlist = app.settings.activePlaylist
+    val isM3u = playlist?.mode == LoginMode.M3U
     var account by remember { mutableStateOf(app.repository.account) }
     var choice by remember { mutableStateOf<ChoiceDialog?>(null) }
-    var editServer by remember { mutableStateOf(false) }
-    var confirmLogout by remember { mutableStateOf(false) }
-    var server by remember { mutableStateOf(app.settings.serverUrl) }
-    var savedServer by remember { mutableStateOf(app.settings.serverUrl) }
-    val isM3u = app.settings.loginMode == LoginMode.M3U
-    var editM3u by remember { mutableStateOf(false) }
-    var m3uDraft by remember { mutableStateOf(app.settings.m3uUrl) }
-    var savedM3u by remember { mutableStateOf(app.settings.m3uUrl) }
+    var chooseTheme by remember { mutableStateOf(false) }
     val firstFocus = remember { FocusRequester() }
 
     fun update(new: Preferences) {
         app.settings.preferences = new
-        prefs = new
     }
 
     fun <E : Enum<E>> choose(title: String, values: Array<E>, current: E, label: (E) -> String, apply: (E) -> Preferences) {
@@ -129,16 +128,101 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit) {
             contentPadding = PaddingValues(start = 32.dp, end = 32.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // ------------------------------------------------------- Apparence
+            item { SectionTitle("Apparence") }
+            item {
+                SettingRow(
+                    icon = Icons.Filled.Palette,
+                    title = "Thème du fond d'écran",
+                    value = prefs.theme.label,
+                    focusRequester = firstFocus,
+                ) { chooseTheme = true }
+            }
+            item {
+                SettingRow(Icons.Filled.FormatSize, "Taille du texte", prefs.textSize.label) {
+                    choose("Taille du texte", TextSize.entries.toTypedArray(), prefs.textSize, { it.label }) { prefs.copy(textSize = it) }
+                }
+            }
+
+            // ------------------------------------------------------- Playlist
+            item { SectionTitle("Playlist") }
+            item {
+                SettingRow(
+                    Icons.Filled.Subscriptions,
+                    "Playlist active",
+                    (playlist?.name ?: "Aucune") + " · ${app.settings.playlists.size} enregistrée(s) – changer ou ajouter",
+                ) { onPlaylists() }
+            }
+            if (playlist != null) {
+                item {
+                    SettingRow(Icons.Filled.Edit, "Modifier cette playlist", playlist.description) {
+                        onEditPlaylist(playlist.id)
+                    }
+                }
+                item { InfoRow(Icons.Filled.Link, "Type de connexion", playlist.mode.label) }
+            }
+            if (isM3u) {
+                item { InfoRow(Icons.Filled.Link, "Lien", maskSecrets(playlist?.m3uUrl.orEmpty())) }
+                item {
+                    InfoRow(
+                        Icons.Filled.Info,
+                        "Contenu de la liste",
+                        app.repository.m3uSummary() ?: "chargé à l'ouverture d'une rubrique",
+                    )
+                }
+            } else if (playlist != null) {
+                item { InfoRow(Icons.Filled.Dns, "Serveur", playlist.server) }
+                item { InfoRow(Icons.Filled.Person, "Identifiant", account?.username ?: playlist.username) }
+                item {
+                    InfoRow(
+                        Icons.Filled.CheckCircle,
+                        "Statut",
+                        when (account?.status?.lowercase()) {
+                            null -> "—"
+                            "active" -> "Actif" + if (account?.isTrial == true) " (essai)" else ""
+                            else -> account?.status ?: "—"
+                        },
+                    )
+                }
+                item {
+                    InfoRow(
+                        Icons.Filled.DateRange,
+                        "Expiration",
+                        account?.expiresAt?.let { SimpleDateFormat("dd/MM/yyyy", Locale.FRANCE).format(Date(it * 1000)) }
+                            ?: if (account != null) "Illimité" else "—",
+                    )
+                }
+                item {
+                    InfoRow(
+                        Icons.Filled.People,
+                        "Connexions simultanées",
+                        account?.let { "${it.activeConnections ?: "0"} utilisée(s) sur ${it.maxConnections ?: "?"}" } ?: "—",
+                    )
+                }
+            }
+            item {
+                SettingRow(Icons.Filled.Sync, "Recharger les listes", "Récupère à nouveau les chaînes, films et séries") {
+                    app.repository.clearCache()
+                    Toast.makeText(context, "Les listes seront rechargées.", Toast.LENGTH_SHORT).show()
+                }
+            }
+            item {
+                SettingRow(Icons.Filled.DeleteSweep, "Effacer l'historique de lecture", "Oublie les positions de reprise de cette playlist") {
+                    app.progress.clearAll()
+                    Toast.makeText(context, "Historique effacé.", Toast.LENGTH_SHORT).show()
+                }
+            }
+
             // ------------------------------------------------------- Lecture
             item { SectionTitle("Lecture") }
             item {
-                SettingRow(
-                    icon = Icons.Filled.OndemandVideo,
-                    title = "Lecteur vidéo",
-                    value = prefs.player.label,
-                    focusRequester = firstFocus,
-                ) {
+                SettingRow(Icons.Filled.OndemandVideo, "Lecteur vidéo", prefs.player.label) {
                     choose("Lecteur vidéo", PlayerChoice.entries.toTypedArray(), prefs.player, { it.label }) { prefs.copy(player = it) }
+                }
+            }
+            item {
+                SettingRow(Icons.Filled.AspectRatio, "Format de l'image (taille de l'écran)", prefs.aspect.label) {
+                    choose("Format de l'image", AspectMode.entries.toTypedArray(), prefs.aspect, { it.label }) { prefs.copy(aspect = it) }
                 }
             }
             if (!isM3u) {
@@ -152,11 +236,6 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit) {
             item {
                 SettingRow(Icons.Filled.Speed, "Mémoire tampon", prefs.buffer.label) {
                     choose("Mémoire tampon", BufferSize.entries.toTypedArray(), prefs.buffer, { it.label }) { prefs.copy(buffer = it) }
-                }
-            }
-            item {
-                SettingRow(Icons.Filled.AspectRatio, "Format de l'image", prefs.aspect.label) {
-                    choose("Format de l'image", AspectMode.entries.toTypedArray(), prefs.aspect, { it.label }) { prefs.copy(aspect = it) }
                 }
             }
             item {
@@ -198,76 +277,6 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit) {
                 }
             }
 
-            // ------------------------------------------------------- Compte
-            item { SectionTitle("Compte") }
-            item { InfoRow(Icons.Filled.Link, "Type de connexion", app.settings.loginMode.label) }
-            if (isM3u) {
-                item {
-                    SettingRow(Icons.Filled.Link, "Lien de la liste M3U", maskSecrets(savedM3u)) {
-                        m3uDraft = savedM3u
-                        editM3u = true
-                    }
-                }
-                item {
-                    InfoRow(
-                        Icons.Filled.Info,
-                        "Contenu de la liste",
-                        app.repository.m3uSummary() ?: "chargé à l'ouverture d'une rubrique",
-                    )
-                }
-            } else {
-                item { InfoRow(Icons.Filled.Person, "Identifiant", account?.username ?: app.settings.username) }
-                item {
-                    InfoRow(
-                        Icons.Filled.CheckCircle,
-                        "Statut",
-                        when (account?.status?.lowercase()) {
-                            null -> "—"
-                            "active" -> "Actif" + if (account?.isTrial == true) " (essai)" else ""
-                            else -> account?.status ?: "—"
-                        },
-                    )
-                }
-                item {
-                    InfoRow(
-                        Icons.Filled.DateRange,
-                        "Expiration",
-                        account?.expiresAt?.let { SimpleDateFormat("dd/MM/yyyy", Locale.FRANCE).format(Date(it * 1000)) }
-                            ?: if (account != null) "Illimité" else "—",
-                    )
-                }
-                item {
-                    InfoRow(
-                        Icons.Filled.People,
-                        "Connexions simultanées",
-                        account?.let { "${it.activeConnections ?: "0"} utilisée(s) sur ${it.maxConnections ?: "?"}" } ?: "—",
-                    )
-                }
-                item {
-                    SettingRow(Icons.Filled.Dns, "Adresse du serveur", savedServer) {
-                        server = savedServer
-                        editServer = true
-                    }
-                }
-            }
-            item {
-                SettingRow(Icons.Filled.Sync, "Recharger les listes", "Récupère à nouveau les chaînes, films et séries") {
-                    app.repository.clearCache()
-                    Toast.makeText(context, "Les listes seront rechargées.", Toast.LENGTH_SHORT).show()
-                }
-            }
-            item {
-                SettingRow(Icons.Filled.DeleteSweep, "Effacer l'historique de lecture", "Oublie les positions de reprise") {
-                    app.progress.clearAll()
-                    Toast.makeText(context, "Historique effacé.", Toast.LENGTH_SHORT).show()
-                }
-            }
-            item {
-                SettingRow(Icons.AutoMirrored.Filled.Logout, "Se déconnecter", "Revenir à l'écran de connexion") {
-                    confirmLogout = true
-                }
-            }
-
             item { SectionTitle("À propos") }
             item { InfoRow(Icons.Filled.Info, "Version", BuildConfig.VERSION_NAME) }
         }
@@ -306,10 +315,10 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit) {
                                 Icon(
                                     if (selected) Icons.Filled.RadioButtonChecked else Icons.Filled.RadioButtonUnchecked,
                                     contentDescription = null,
-                                    tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = if (selected) MaterialTheme.colorScheme.primary else AppColors.TextSecondary,
                                 )
                                 Spacer(Modifier.width(12.dp))
-                                Text(option)
+                                Text(option, color = Color.White)
                             }
                         }
                     }
@@ -321,105 +330,91 @@ fun SettingsScreen(onBack: () -> Unit, onLoggedOut: () -> Unit) {
         )
     }
 
-    if (editServer) {
-        AlertDialog(
-            onDismissRequest = { editServer = false },
-            title = { Text("Adresse du serveur") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        "Ne la modifiez que si votre fournisseur vous a communiqué une nouvelle adresse.",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    OutlinedTextField(
-                        value = server,
-                        onValueChange = { server = it },
-                        singleLine = true,
-                        modifier = Modifier.widthIn(min = 280.dp),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    )
-                    TextButton(onClick = { server = AppSettings.DEFAULT_SERVER }) {
-                        Text("Rétablir l'adresse par défaut")
+    if (chooseTheme) {
+        ThemeDialog(
+            current = prefs.theme,
+            onSelect = { update(prefs.copy(theme = it)) },
+            onDismiss = { chooseTheme = false },
+        )
+    }
+}
+
+/** Choix du thème : aperçu des couleurs de chaque fond d'écran. */
+@Composable
+private fun ThemeDialog(current: BackgroundTheme, onSelect: (BackgroundTheme) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Thème du fond d'écran") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(Unit) { focus.requestFocusSafely() }
+                BackgroundTheme.entries.forEach { theme ->
+                    val palette = theme.palette()
+                    val selected = theme == current
+                    FocusCard(
+                        onClick = {
+                            onSelect(theme)
+                            onDismiss()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 60.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        focusedColor = palette.accent,
+                        focusRequester = if (selected) focus else null,
+                        focusScale = 1.02f,
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            // Aperçu : fond, carte et couleur de sélection du thème
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 72.dp, height = 44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(palette.background)
+                                    .border(1.dp, Color(0x55FFFFFF), RoundedCornerShape(8.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Box(
+                                        Modifier
+                                            .size(width = 22.dp, height = 16.dp)
+                                            .background(palette.card, RoundedCornerShape(3.dp)),
+                                    )
+                                    Box(
+                                        Modifier
+                                            .size(width = 22.dp, height = 16.dp)
+                                            .background(palette.accent, RoundedCornerShape(3.dp)),
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Text(
+                                theme.label,
+                                modifier = Modifier.weight(1f),
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            )
+                            if (selected) {
+                                Icon(Icons.Filled.CheckCircle, contentDescription = "Thème actuel", tint = Color.White)
+                            }
+                        }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (server.isNotBlank()) {
-                        app.settings.serverUrl = StreamUrls.base(server) + "/"
-                        savedServer = app.settings.serverUrl
-                        app.repository.clearCache()
-                    }
-                    editServer = false
-                }) { Text("Enregistrer") }
-            },
-            dismissButton = {
-                TextButton(onClick = { editServer = false }) { Text("Annuler") }
-            },
-        )
-    }
-
-    if (editM3u) {
-        AlertDialog(
-            onDismissRequest = { editM3u = false },
-            title = { Text("Lien de la liste M3U") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        "La liste sera téléchargée à nouveau avec ce lien.",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    OutlinedTextField(
-                        value = m3uDraft,
-                        onValueChange = { m3uDraft = it },
-                        maxLines = 4,
-                        modifier = Modifier.widthIn(min = 280.dp),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (m3uDraft.isNotBlank()) {
-                        app.settings.m3uUrl = m3uDraft
-                        savedM3u = app.settings.m3uUrl
-                        app.repository.clearCache()
-                    }
-                    editM3u = false
-                }) { Text("Enregistrer") }
-            },
-            dismissButton = {
-                TextButton(onClick = { editM3u = false }) { Text("Annuler") }
-            },
-        )
-    }
-
-    if (confirmLogout) {
-        AlertDialog(
-            onDismissRequest = { confirmLogout = false },
-            title = { Text("Se déconnecter ?") },
-            text = {
-                Text(
-                    if (isM3u) {
-                        "Vous devrez saisir à nouveau le lien M3U. Vos favoris et réglages sont conservés."
-                    } else {
-                        "Vous devrez saisir à nouveau votre mot de passe. Vos favoris et réglages sont conservés."
-                    },
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmLogout = false
-                    app.settings.logout()
-                    app.repository.clearCache()
-                    onLoggedOut()
-                }) { Text("Se déconnecter") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmLogout = false }) { Text("Annuler") }
-            },
-        )
-    }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Fermer") }
+        },
+    )
 }
 
 @Composable

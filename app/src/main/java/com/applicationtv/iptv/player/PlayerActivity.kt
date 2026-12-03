@@ -1,6 +1,9 @@
 package com.applicationtv.iptv.player
 
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -10,6 +13,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
@@ -26,6 +30,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -56,6 +61,7 @@ import kotlin.math.abs
  * Télécommande :
  *  - Direct : ▲ / ▼ ou CH+ / CH- pour changer de chaîne, OK pour les commandes.
  *  - Films et séries : ◀ / ▶ pour reculer / avancer de 10 s, OK pour les commandes.
+ *  - Touche MENU (ou bouton « Format » des commandes) : change le format de l'image.
  */
 @OptIn(UnstableApi::class)
 class PlayerActivity : ComponentActivity() {
@@ -65,6 +71,9 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var playerView: PlayerView
     private lateinit var infoView: TextView
     private var exoPlayer: ExoPlayer? = null
+    private var aspect = AspectMode.FIT
+    private var aspectButton: TextView? = null
+    private var aspectButtonInControls = false
 
     private val handler = Handler(Looper.getMainLooper())
     private val hideInfo = Runnable { infoView.visibility = View.GONE }
@@ -94,6 +103,11 @@ class PlayerActivity : ComponentActivity() {
         }
 
         override fun onPlayerError(error: PlaybackException) = handleError(error)
+
+        // Après le lecteur (qui remet le format d'origine), on applique le format choisi.
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            handler.post { applyAspect() }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -103,6 +117,7 @@ class PlayerActivity : ComponentActivity() {
             return
         }
         prefs = app.settings.preferences
+        aspect = prefs.aspect
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
@@ -115,15 +130,11 @@ class PlayerActivity : ComponentActivity() {
             setShowSubtitleButton(true)
             controllerShowTimeoutMs = 4_000
             keepScreenOn = true
-            resizeMode = when (prefs.aspect) {
-                AspectMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-                AspectMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                AspectMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            }
             setControllerVisibilityListener(
                 PlayerView.ControllerVisibilityListener { visibility ->
                     val item = current
                     if (visibility == View.VISIBLE && item != null) showInfo(infoText(item, null))
+                    if (!aspectButtonInControls) aspectButton?.visibility = visibility
                 },
             )
         }
@@ -141,6 +152,7 @@ class PlayerActivity : ComponentActivity() {
         }
         root.addView(playerView)
         root.addView(infoView)
+        addAspectButton(root)
         setContentView(root)
         hideSystemBars(root)
 
@@ -151,7 +163,98 @@ class PlayerActivity : ComponentActivity() {
         val player = buildPlayer()
         exoPlayer = player
         playerView.player = QueuePlayer(player)
+        applyAspect()
         play(PlayerQueue.index, firstStart = true)
+    }
+
+    // ------------------------------------------------------------------ Format de l'image
+
+    /**
+     * Bouton « Format : … » : placé dans la barre des commandes du lecteur
+     * (à côté des sous-titres et réglages), sinon en haut à droite.
+     */
+    private fun addAspectButton(root: FrameLayout) {
+        val button = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            isFocusable = true
+            isClickable = true
+            background = pillBackground()
+            contentDescription = "Format de l'image"
+            setOnClickListener { cycleAspect() }
+        }
+        aspectButton = button
+        val controls = playerView.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_basic_controls)
+        if (controls is LinearLayout) {
+            controls.addView(
+                button,
+                0,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    marginEnd = dp(8)
+                },
+            )
+            aspectButtonInControls = true
+        } else {
+            button.visibility = View.GONE
+            root.addView(
+                button,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP or Gravity.END,
+                ).apply { setMargins(dp(24), dp(24), dp(32), dp(24)) },
+            )
+        }
+    }
+
+    private fun pillBackground(): StateListDrawable {
+        fun pill(fill: Int, stroke: Int) = GradientDrawable().apply {
+            cornerRadius = dp(20).toFloat()
+            setColor(fill)
+            setStroke(dp(2), stroke)
+        }
+        val highlighted = pill(0xFF2563EB.toInt(), Color.WHITE)
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), highlighted)
+            addState(intArrayOf(android.R.attr.state_pressed), highlighted)
+            addState(intArrayOf(), pill(0x99000000.toInt(), 0x66FFFFFF))
+        }
+    }
+
+    /** Passe au format suivant (Original → Étiré → Zoom → 16:9 → 4:3) et le mémorise. */
+    private fun cycleAspect() {
+        val modes = AspectMode.entries
+        aspect = modes[(aspect.ordinal + 1) % modes.size]
+        app.settings.preferences = app.settings.preferences.copy(aspect = aspect)
+        applyAspect()
+        showInfo("Format de l'image : ${aspect.label}", 2_500)
+    }
+
+    private fun applyAspect() {
+        aspectButton?.text = "Format : ${aspect.shortLabel}"
+        playerView.resizeMode = when (aspect) {
+            AspectMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+            AspectMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        }
+        val frame = playerView.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame) ?: return
+        val ratio = when (aspect) {
+            AspectMode.RATIO_16_9 -> 16f / 9f
+            AspectMode.RATIO_4_3 -> 4f / 3f
+            else -> videoAspectRatio()
+        }
+        if (ratio > 0f) frame.setAspectRatio(ratio)
+    }
+
+    /** Proportions réelles de la vidéo (0 si encore inconnues). */
+    private fun videoAspectRatio(): Float {
+        val size = exoPlayer?.videoSize ?: return 0f
+        if (size.width == 0 || size.height == 0) return 0f
+        return size.width * size.pixelWidthHeightRatio / size.height
     }
 
     private fun buildPlayer(): ExoPlayer {
@@ -376,6 +479,10 @@ class PlayerActivity : ComponentActivity() {
             KeyEvent.KEYCODE_DPAD_RIGHT -> !item.isLive && !controlsVisible && seekBy(SEEK_STEP_MS)
             KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_GUIDE -> {
                 showInfo(infoText(item, null))
+                true
+            }
+            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_TV_ZOOM_MODE -> {
+                cycleAspect()
                 true
             }
             else -> false

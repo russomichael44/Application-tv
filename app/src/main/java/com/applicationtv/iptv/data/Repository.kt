@@ -32,45 +32,74 @@ class Repository(private val settings: AppSettings, cacheDir: File) {
     private val xtream = XtreamApi(client)
     private val m3u = M3uSource(client, File(cacheDir, "m3u"))
 
-    // Typés en MutableMap : évite ConcurrentHashMap.keySet() absent avant Android 7.
-    private val categoriesCache: MutableMap<ContentType, List<Category>> = ConcurrentHashMap()
-    private val streamsCache: MutableMap<String, List<StreamItem>> = ConcurrentHashMap()
-    private val vodCache: MutableMap<String, VodInfo> = ConcurrentHashMap()
-    private val seriesCache: MutableMap<String, SeriesDetails> = ConcurrentHashMap()
+    /** Données déjà chargées pour une playlist. */
+    private class Session(val playlistId: String?) {
+        // Typés en MutableMap : évite ConcurrentHashMap.keySet() absent avant Android 7.
+        val categories: MutableMap<ContentType, List<Category>> = ConcurrentHashMap()
+        val streams: MutableMap<String, List<StreamItem>> = ConcurrentHashMap()
+        val vod: MutableMap<String, VodInfo> = ConcurrentHashMap()
+        val series: MutableMap<String, SeriesDetails> = ConcurrentHashMap()
+
+        @Volatile
+        var account: AccountInfo? = null
+    }
 
     @Volatile
-    var account: AccountInfo? = null
-        private set
+    private var current = Session(null)
+
+    /** Session de la playlist active (une nouvelle quand on change de playlist). */
+    private fun session(): Session {
+        val id = settings.activePlaylist?.id
+        val existing = current
+        if (existing.playlistId == id) return existing
+        return Session(id).also { current = it }
+    }
+
+    private val categoriesCache get() = session().categories
+    private val streamsCache get() = session().streams
+    private val vodCache get() = session().vod
+    private val seriesCache get() = session().series
+
+    val account: AccountInfo? get() = session().account
 
     private val credentials get() = settings.credentials
     private val isM3u get() = settings.loginMode == LoginMode.M3U
+    private val m3uUrl get() = settings.m3uUrl
 
-    private suspend fun playlist(): M3uPlaylist = m3u.playlist(settings.m3uUrl)
+    private suspend fun playlist(): M3uPlaylist = m3u.playlist(m3uUrl)
 
-    // ------------------------------------------------------------------ Connexion
+    // ------------------------------------------------------------------ Playlists
 
-    suspend fun loginXtream(server: String, username: String, password: String): AccountInfo {
-        val info = io { xtream.login(Credentials(server, username, password)) }
-        clearCache()
-        account = info
-        return info
+    /** Vérifie un compte Xtream Codes (sans changer la playlist active). */
+    suspend fun checkXtream(server: String, username: String, password: String): AccountInfo =
+        io { xtream.login(Credentials(server, username, password)) }
+
+    /** Télécharge et lit une liste M3U ; renvoie son contenu si elle est valide. */
+    suspend fun checkM3u(url: String): M3uPlaylist = m3u.playlist(url.trim(), forceDownload = true)
+
+    /**
+     * À appeler quand la playlist active a été modifiée : les listes seront rechargées.
+     * [account] : infos de l'abonnement déjà obtenues lors de la vérification.
+     */
+    fun reset(account: AccountInfo? = null) {
+        current = Session(settings.activePlaylist?.id).also { it.account = account }
     }
 
-    /** Télécharge et lit la liste M3U ; renvoie son contenu si elle est valide. */
-    suspend fun loginM3u(url: String): M3uPlaylist {
-        clearCache()
-        account = null
-        return m3u.playlist(url.trim(), forceDownload = true)
+    /** Oublie les données d'une playlist supprimée. */
+    fun forget(playlist: Playlist) {
+        if (playlist.mode == LoginMode.M3U && playlist.m3uUrl.isNotBlank()) m3u.clear(playlist.m3uUrl)
+        if (current.playlistId == playlist.id) current = Session(null)
     }
 
     /** Infos de l'abonnement (Xtream uniquement ; null pour une liste M3U). */
     suspend fun refreshAccount(): AccountInfo? {
-        if (isM3u) return null
-        return io { xtream.login(credentials) }.also { account = it }
+        if (isM3u || settings.activePlaylist == null) return null
+        val session = session()
+        return io { xtream.login(credentials) }.also { session.account = it }
     }
 
     /** Résumé du contenu de la liste M3U chargée (ex. « 850 chaînes · 3 200 films · 410 séries »). */
-    fun m3uSummary(): String? = m3u.loaded(settings.m3uUrl)?.let {
+    fun m3uSummary(): String? = m3u.loaded(m3uUrl)?.let {
         "${it.count(ContentType.LIVE)} chaînes · ${it.count(ContentType.MOVIE)} films · ${it.count(ContentType.SERIES)} séries"
     }
 
@@ -102,7 +131,7 @@ class Repository(private val settings: AppSettings, cacheDir: File) {
     /** Cherche un élément déjà chargé (pour afficher immédiatement nom et image). */
     fun findCached(type: ContentType, id: String): StreamItem? {
         if (isM3u) {
-            m3u.loaded(settings.m3uUrl)?.items?.get(type)?.firstOrNull { it.id == id }?.let { return it }
+            m3u.loaded(m3uUrl)?.items?.get(type)?.firstOrNull { it.id == id }?.let { return it }
         }
         return streamsCache.entries.asSequence()
             .filter { it.key.startsWith("${type.name}|") }
@@ -149,7 +178,7 @@ class Repository(private val settings: AppSettings, cacheDir: File) {
             streamsCache.clear()
             vodCache.clear()
             seriesCache.clear()
-            m3u.clear()
+            if (isM3u) m3u.clear(m3uUrl)
         } else {
             categoriesCache.remove(type)
             streamsCache.keys.removeAll { it.startsWith("${type.name}|") }

@@ -1,5 +1,7 @@
 package com.applicationtv.iptv
 
+import android.app.UiModeManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -20,12 +22,13 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.applicationtv.iptv.data.ContentType
 import com.applicationtv.iptv.data.StreamItem
-import com.applicationtv.iptv.ui.AppColors
 import com.applicationtv.iptv.ui.CategoriesScreen
 import com.applicationtv.iptv.ui.HomeScreen
 import com.applicationtv.iptv.ui.IptvTheme
-import com.applicationtv.iptv.ui.LoginScreen
+import com.applicationtv.iptv.ui.LocalPalette
 import com.applicationtv.iptv.ui.MovieDetailScreen
+import com.applicationtv.iptv.ui.PlaylistEditScreen
+import com.applicationtv.iptv.ui.PlaylistsScreen
 import com.applicationtv.iptv.ui.SeriesDetailScreen
 import com.applicationtv.iptv.ui.SettingsScreen
 import com.applicationtv.iptv.ui.StreamsScreen
@@ -34,12 +37,21 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Sur un téléviseur, on regarde l'écran de loin : textes un peu plus grands.
+        val isTv = (getSystemService(UI_MODE_SERVICE) as UiModeManager).currentModeType ==
+            Configuration.UI_MODE_TYPE_TELEVISION
+        val settings = IptvApplication.instance.settings
         setContent {
-            IptvTheme {
+            // Le thème et la taille du texte s'appliquent dès qu'on les change dans les Paramètres.
+            val prefs = settings.preferences
+            IptvTheme(
+                theme = prefs.theme,
+                textScale = prefs.textSize.scale * if (isTv) TV_TEXT_SCALE else 1f,
+            ) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(AppColors.Background)
+                        .background(LocalPalette.current.background)
                         .safeDrawingPadding(),
                 ) {
                     AppNavigation()
@@ -49,8 +61,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private const val TV_TEXT_SCALE = 1.1f
+
 private object Routes {
-    const val LOGIN = "login"
+    const val PLAYLISTS = "playlists"
+    const val PLAYLIST_EDIT = "playlist/edit?id={id}"
     const val HOME = "home"
     const val SETTINGS = "settings"
     const val CATEGORIES = "categories/{type}"
@@ -58,6 +73,7 @@ private object Routes {
     const val MOVIE = "movie/{id}"
     const val SERIES = "series/{id}"
 
+    fun playlistEdit(id: String?) = if (id == null) "playlist/edit" else "playlist/edit?id=${Uri.encode(id)}"
     fun categories(type: ContentType) = "categories/${type.name}"
     fun streams(type: ContentType, folder: String, name: String) =
         "streams/${type.name}/${Uri.encode(folder)}?name=${Uri.encode(name)}"
@@ -69,7 +85,25 @@ private object Routes {
 private fun AppNavigation() {
     val app = IptvApplication.instance
     val nav = rememberNavController()
-    val start = remember { if (app.settings.isLoggedIn) Routes.HOME else Routes.LOGIN }
+    val start = remember {
+        when {
+            app.settings.activePlaylist != null -> Routes.HOME
+            app.settings.playlists.isNotEmpty() -> Routes.PLAYLISTS
+            else -> Routes.PLAYLIST_EDIT
+        }
+    }
+
+    /** Retour à l'écran précédent, s'il y en a un. */
+    fun backOrNull(): (() -> Unit)? = if (nav.previousBackStackEntry != null) {
+        { nav.popBackStack() }
+    } else {
+        null
+    }
+
+    /** Après la suppression de la playlist active : choisir une autre playlist (ou en ajouter une). */
+    fun afterActiveDeleted() {
+        nav.resetTo(if (app.settings.playlists.isEmpty()) Routes.playlistEdit(null) else Routes.PLAYLISTS)
+    }
 
     fun openItem(item: StreamItem) {
         when (item.type) {
@@ -80,21 +114,43 @@ private fun AppNavigation() {
     }
 
     NavHost(navController = nav, startDestination = start) {
-        composable(Routes.LOGIN) {
-            LoginScreen(onLoggedIn = {
-                nav.navigate(Routes.HOME) { popUpTo(Routes.LOGIN) { inclusive = true } }
-            })
+        composable(Routes.PLAYLISTS) {
+            PlaylistsScreen(
+                onOpened = { nav.resetTo(Routes.HOME) },
+                onAdd = { nav.navigate(Routes.playlistEdit(null)) },
+                onEdit = { id -> nav.navigate(Routes.playlistEdit(id)) },
+                onActiveDeleted = ::afterActiveDeleted,
+                onBack = backOrNull(),
+            )
+        }
+        composable(
+            Routes.PLAYLIST_EDIT,
+            arguments = listOf(
+                navArgument("id") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+            ),
+        ) { entry ->
+            PlaylistEditScreen(
+                playlistId = entry.arguments?.getString("id"),
+                onSaved = { nav.resetTo(Routes.HOME) },
+                onBack = backOrNull(),
+            )
         }
         composable(Routes.HOME) {
             HomeScreen(
                 onOpen = { type -> nav.navigate(Routes.categories(type)) },
+                onPlaylists = { nav.navigate(Routes.PLAYLISTS) },
                 onSettings = { nav.navigate(Routes.SETTINGS) },
             )
         }
         composable(Routes.SETTINGS) {
             SettingsScreen(
                 onBack = { nav.popBackStack() },
-                onLoggedOut = { nav.resetTo(Routes.LOGIN) },
+                onPlaylists = { nav.navigate(Routes.PLAYLISTS) },
+                onEditPlaylist = { id -> nav.navigate(Routes.playlistEdit(id)) },
             )
         }
         composable(Routes.CATEGORIES) { entry ->

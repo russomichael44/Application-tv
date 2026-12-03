@@ -5,21 +5,25 @@ Application Android (téléphone, tablette, **Android TV / Google TV / Fire TV**
 - **Deux types de connexion** :
   - **Xtream Codes** : URL du serveur (pré-remplie avec `http://pro.ipcover.lol:8080/`), nom d'utilisateur et mot de passe. Donne en plus le guide TV, les résumés et les infos de l'abonnement.
   - **Lien M3U** : l'adresse d'une liste de lecture M3U/M3U8. Les chaînes, films et séries sont triés automatiquement par dossier (`group-title`), et les épisodes regroupés par série et saison. La liste est gardée 12 h sur l'appareil pour un démarrage rapide.
-- **Accueil** : TV en direct · Films · Séries · Paramètres.
+- **Plusieurs playlists** : on peut enregistrer autant de playlists que l'on veut (Xtream Codes ou M3U), leur donner un nom, les modifier, les supprimer et passer de l'une à l'autre (« Mes playlists »). Chaque playlist garde ses propres favoris et son historique de lecture.
+- **Accueil** : TV en direct · Films · Séries · Mes playlists · Paramètres.
+- **Thèmes** : 8 fonds d'écran au choix (Bleu nuit, Noir intense, Océan, Violet, Forêt, Coucher de soleil, Rouge cinéma, Gris ardoise) et 3 tailles de texte. Listes de chaînes très lisibles : texte blanc en gras, grands logos, ligne sélectionnée colorée et encadrée.
 - **Tout est rangé par dossier** : en ouvrant « TV en direct », « Films » ou « Séries », on voit les dossiers (catégories) du fournisseur, puis leur contenu. Dossiers spéciaux « Favoris » et « Tout afficher ».
 - **Recherche** dans les dossiers et dans tout le contenu.
 - **Séries** : saisons, épisodes, reprise et épisode suivant automatique.
 - **Favoris** (étoile) pour les chaînes, films et séries.
-- **Utilisable à la télécommande** : en direct, ▲/▼ ou CH+/CH− pour zapper ; en film, ◀/▶ pour reculer/avancer de 10 s ; OK pour afficher les commandes (pistes audio, sous-titres).
+- **Utilisable à la télécommande** : en direct, ▲/▼ ou CH+/CH− pour zapper ; en film, ◀/▶ pour reculer/avancer de 10 s ; OK pour afficher les commandes (pistes audio, sous-titres, format de l'image) ; MENU pour changer le format de l'image.
 
-## Paramètres de lecture
+## Paramètres
 
 | Réglage | Choix |
 | --- | --- |
+| Thème du fond d'écran | 8 thèmes de couleurs |
+| Taille du texte | Normale / Grande / Très grande |
 | Lecteur vidéo | Intégré (ExoPlayer) ou externe (VLC, MX Player…) |
 | Format des chaînes en direct | MPEG-TS (.ts) ou HLS (.m3u8) |
 | Mémoire tampon | Faible / Normale / Élevée |
-| Format de l'image | Adapter / Étirer / Zoomer |
+| Format de l'image | Original / Étirer / Zoomer / 16:9 / 4:3 (aussi modifiable pendant la lecture : bouton « Format » ou touche MENU) |
 | Langue audio préférée | Automatique / Français / Anglais |
 | Sous-titres automatiques | Oui / Non |
 | Reprendre la lecture | Oui / Non |
@@ -27,7 +31,7 @@ Application Android (téléphone, tablette, **Android TV / Google TV / Fire TV**
 | Tri des dossiers et du contenu | Ordre du fournisseur, A → Z, ajouts récents |
 | Masquer les dossiers adultes | Oui / Non |
 
-On y trouve aussi les infos du compte (expiration, connexions), l'adresse du serveur, le rechargement des listes et la déconnexion.
+On y trouve aussi la playlist active (et l'accès à « Mes playlists »), les infos du compte (expiration, connexions), le rechargement des listes et l'effacement de l'historique.
 
 ## Installer l'APK
 
@@ -54,9 +58,9 @@ Avec Android Studio (ou JDK 17 + SDK Android) :
 
 ```
 app/src/main/java/com/applicationtv/iptv/
-├── data/        API Xtream (player_api.php), listes M3U, réglages, favoris, reprise de lecture
+├── data/        API Xtream (player_api.php), listes M3U, playlists, réglages, favoris, reprise de lecture
 ├── player/      Lecteur plein écran (Media3 / ExoPlayer) et file de lecture
-└── ui/          Écrans Compose : connexion, accueil, dossiers, contenu, fiches, paramètres
+└── ui/          Écrans Compose : playlists, accueil, dossiers, contenu, fiches, paramètres, thèmes
 ```
 
 La clé de signature `app/keystore/applicationtv.jks` sert uniquement à ce que chaque nouvelle version s'installe par-dessus la précédente sans perdre les réglages. Pour une diffusion publique (Play Store), utilisez une clé privée.

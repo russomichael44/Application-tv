@@ -9,14 +9,16 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 
 class AccessDeniedException : IOException("Accès refusé")
 class EmptyPlaylistException : IOException("Liste vide")
 
 /**
- * Téléchargement et lecture d'une liste M3U.
- * La liste est gardée sur l'appareil 12 h pour un démarrage rapide (et utilisée
- * telle quelle si le serveur ne répond plus).
+ * Téléchargement et lecture des listes M3U.
+ * Chaque liste est gardée sur l'appareil 12 h pour un démarrage rapide (et utilisée
+ * telle quelle si le serveur ne répond plus). Seule la dernière liste ouverte
+ * reste en mémoire.
  */
 class M3uSource(private val client: OkHttpClient, private val dir: File) {
 
@@ -25,8 +27,11 @@ class M3uSource(private val client: OkHttpClient, private val dir: File) {
     @Volatile
     private var memory: Pair<String, M3uPlaylist>? = null
 
-    private val file get() = File(dir, "playlist.m3u")
-    private val meta get() = File(dir, "playlist.meta")
+    init {
+        // Fichiers des versions précédentes (une seule liste).
+        File(dir, "playlist.m3u").delete()
+        File(dir, "playlist.meta").delete()
+    }
 
     /** Liste déjà chargée en mémoire pour [url], sans téléchargement. */
     fun loaded(url: String): M3uPlaylist? = memory?.takeIf { it.first == url }?.second
@@ -38,16 +43,25 @@ class M3uSource(private val client: OkHttpClient, private val dir: File) {
         playlist
     }
 
-    /** Oublie la liste : elle sera téléchargée à nouveau. */
-    fun clear() {
-        memory = null
-        file.delete()
-        meta.delete()
+    /** Oublie la liste [url] : elle sera téléchargée à nouveau. */
+    fun clear(url: String) {
+        if (memory?.first == url) memory = null
+        file(url).delete()
+        meta(url).delete()
     }
 
+    private fun name(url: String): String {
+        val digest = MessageDigest.getInstance("SHA-1").digest(url.toByteArray(Charsets.UTF_8))
+        return "list-" + digest.take(10).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun file(url: String) = File(dir, name(url) + ".m3u")
+    private fun meta(url: String) = File(dir, name(url) + ".meta")
+
     private fun load(url: String, forceDownload: Boolean): M3uPlaylist {
-        val cacheUsable = !forceDownload && file.exists() && cachedUrl() == url
-        val cacheFresh = cacheUsable && System.currentTimeMillis() - cachedTime() < MAX_AGE_MS
+        val file = file(url)
+        val cacheUsable = !forceDownload && file.exists()
+        val cacheFresh = cacheUsable && System.currentTimeMillis() - cachedTime(url) < MAX_AGE_MS
         if (!cacheFresh) {
             try {
                 download(url)
@@ -68,22 +82,20 @@ class M3uSource(private val client: OkHttpClient, private val dir: File) {
             if (!response.isSuccessful) throw HttpStatusException(response.code)
             val body = response.body ?: throw IOException("Réponse vide")
             dir.mkdirs()
-            val partial = File(dir, "playlist.m3u.part")
+            val file = file(url)
+            val partial = File(dir, file.name + ".part")
             partial.outputStream().use { out -> body.byteStream().copyTo(out) }
             file.delete()
             if (!partial.renameTo(file)) throw IOException("Impossible d'enregistrer la liste")
-            meta.writeText("${System.currentTimeMillis()}\n$url")
+            meta(url).writeText("${System.currentTimeMillis()}\n$url")
         }
     }
 
-    private fun metaLines(): List<String> = try {
-        if (meta.exists()) meta.readLines() else emptyList()
+    private fun cachedTime(url: String): Long = try {
+        meta(url).takeIf { it.exists() }?.readLines()?.getOrNull(0)?.toLongOrNull() ?: 0L
     } catch (e: IOException) {
-        emptyList()
+        0L
     }
-
-    private fun cachedTime(): Long = metaLines().getOrNull(0)?.toLongOrNull() ?: 0L
-    private fun cachedUrl(): String? = metaLines().getOrNull(1)
 
     private companion object {
         const val MAX_AGE_MS = 12 * 60 * 60 * 1000L

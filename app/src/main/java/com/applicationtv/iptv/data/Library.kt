@@ -7,8 +7,7 @@ import org.json.JSONObject
 
 /**
  * Favoris (chaînes, films, séries), enregistrés sur l'appareil.
- * Ils sont séparés par type de connexion ([keyPrefix]) : ceux d'une liste M3U
- * ne se mélangent pas avec ceux du serveur Xtream.
+ * Chaque playlist a les siens ([keyPrefix]).
  */
 class Favorites(context: Context, private val keyPrefix: () -> String) {
 
@@ -36,6 +35,17 @@ class Favorites(context: Context, private val keyPrefix: () -> String) {
     }
 
     private fun key(type: ContentType) = keyPrefix() + type.name
+
+    /** Supprime les favoris d'une playlist effacée. */
+    fun clearPlaylist(prefix: String) {
+        val editor = prefs.edit()
+        ContentType.entries.forEach {
+            editor.remove(prefix + it.name)
+            cache.remove(prefix + it.name)
+        }
+        editor.apply()
+        version.intValue++
+    }
 
     private fun load(type: ContentType): MutableList<StreamItem> = cache.getOrPut(key(type)) {
         val raw = prefs.getString(key(type), null) ?: return@getOrPut mutableListOf()
@@ -78,8 +88,8 @@ class Favorites(context: Context, private val keyPrefix: () -> String) {
     )
 }
 
-/** Mémorise où l'utilisateur s'est arrêté dans un film ou un épisode. */
-class PlaybackProgress(context: Context) {
+/** Mémorise où l'utilisateur s'est arrêté dans un film ou un épisode (pour chaque playlist). */
+class PlaybackProgress(context: Context, private val keyPrefix: () -> String) {
 
     private val prefs = context.getSharedPreferences("progress", Context.MODE_PRIVATE)
 
@@ -89,7 +99,7 @@ class PlaybackProgress(context: Context) {
         if (durationMs <= 0) return
         val position = if (positionMs >= durationMs * WATCHED_RATIO) durationMs else positionMs
         if (position < MIN_POSITION_MS) return
-        prefs.edit().putString(key, "$position;$durationMs").apply()
+        prefs.edit().putString(keyPrefix() + key, "$position;$durationMs").apply()
         version.intValue++
     }
 
@@ -106,13 +116,20 @@ class PlaybackProgress(context: Context) {
         return (position.toFloat() / duration).coerceIn(0f, 1f)
     }
 
-    fun clearAll() {
-        prefs.edit().clear().apply()
+    /** Efface l'historique de la playlist active. */
+    fun clearAll() = clearPlaylist(keyPrefix())
+
+    fun clearPlaylist(prefix: String) {
+        val editor = prefs.edit()
+        prefs.all.keys
+            .filter { key -> if (prefix.isEmpty()) KEY_PATTERN.matches(key) else key.startsWith(prefix) }
+            .forEach { editor.remove(it) }
+        editor.apply()
         version.intValue++
     }
 
     private fun read(key: String): Pair<Long, Long>? {
-        val raw = prefs.getString(key, null) ?: return null
+        val raw = prefs.getString(keyPrefix() + key, null) ?: return null
         val parts = raw.split(';')
         val position = parts.getOrNull(0)?.toLongOrNull() ?: return null
         val duration = parts.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0 } ?: return null
@@ -122,6 +139,9 @@ class PlaybackProgress(context: Context) {
     companion object {
         const val WATCHED_RATIO = 0.95
         private const val MIN_POSITION_MS = 15_000L
+
+        /** Clés sans préfixe (playlist reprise des versions précédentes). */
+        private val KEY_PATTERN = Regex("(movie|episode)_.*")
 
         fun movieKey(id: String) = "movie_$id"
         fun episodeKey(id: String) = "episode_$id"

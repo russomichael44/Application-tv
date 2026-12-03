@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -159,7 +160,7 @@ fun CategoriesScreen(
                 LaunchedEffect(Unit) { focus.requestFocusSafely() }
 
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(300.dp),
+                    columns = GridCells.Adaptive(320.dp),
                     state = gridState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
@@ -221,35 +222,37 @@ private fun FolderCard(folder: FolderEntry, focusRequester: FocusRequester?, onC
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .height(76.dp),
+            .heightIn(min = 80.dp),
         focusRequester = focusRequester,
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 18.dp),
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(folder.icon, contentDescription = null, tint = folder.tint, modifier = Modifier.size(32.dp))
+            Icon(folder.icon, contentDescription = null, tint = folder.tint, modifier = Modifier.size(34.dp))
             Spacer(Modifier.width(14.dp))
             Text(
                 folder.name,
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (folder.count != null) {
                 Text(
                     folder.count.toString(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color.White.copy(alpha = 0.8f),
+                    style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.padding(horizontal = 8.dp),
                 )
             }
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = Color.White.copy(alpha = 0.8f),
             )
         }
     }
@@ -261,11 +264,11 @@ private fun ResultCard(item: StreamItem, onClick: () -> Unit) {
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .height(76.dp),
+            .heightIn(min = 80.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RemoteImage(
@@ -280,7 +283,9 @@ private fun ResultCard(item: StreamItem, onClick: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(
                     item.name,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )

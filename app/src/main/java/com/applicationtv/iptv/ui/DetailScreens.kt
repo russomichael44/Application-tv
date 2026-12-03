@@ -251,7 +251,7 @@ private fun SeriesContent(
                             onClick = { chosenSeason = season },
                             modifier = Modifier.height(44.dp),
                             shape = RoundedCornerShape(22.dp),
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            color = if (selected) LocalPalette.current.accent else MaterialTheme.colorScheme.surfaceVariant,
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -392,7 +392,10 @@ private fun DetailHeader(
                 .matchParentSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(AppColors.Background.copy(alpha = 0.75f), AppColors.Background),
+                        listOf(
+                            LocalPalette.current.backgroundBottom.copy(alpha = 0.75f),
+                            LocalPalette.current.backgroundBottom,
+                        ),
                     ),
                 ),
         )
