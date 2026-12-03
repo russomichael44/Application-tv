@@ -22,11 +22,15 @@ jobs:
           java-version: '17'
 
       - uses: gradle/actions/setup-gradle@v5
+        with:
+          # Garde les dépendances en cache sur toutes les branches.
+          cache-read-only: false
 
       - name: Compiler l'APK
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace assembleRelease
+          # Une deuxième tentative en cas d'erreur réseau passagère (ex. Maven Central saturé).
+          ./gradlew --no-daemon --stacktrace assembleRelease || { sleep 30; ./gradlew --no-daemon --stacktrace assembleRelease; }
 
       - name: Renommer l'APK
         run: cp app/build/outputs/apk/release/app-release.apk ApplicationTV.apk
