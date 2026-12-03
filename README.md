@@ -12,6 +12,7 @@ Application Android (téléphone, tablette, **Android TV / Google TV / Fire TV**
 - **Recherche** dans les dossiers et dans tout le contenu.
 - **Séries** : saisons, épisodes, reprise et épisode suivant automatique.
 - **Favoris** (étoile) pour les chaînes, films et séries.
+- **Téléphone en paysage** : l'application passe en plein écran et l'accueil s'adapte à la hauteur de l'écran ; pendant la lecture, la vidéo occupe tout l'écran (encoche comprise). Écarter deux doigts sur la vidéo la fait remplir l'écran (Zoom), les rapprocher revient au format d'origine.
 - **Utilisable à la télécommande** : en direct, ▲/▼ ou CH+/CH− pour zapper ; en film, ◀/▶ pour reculer/avancer de 10 s ; OK pour afficher les commandes (pistes audio, sous-titres, format de l'image) ; MENU pour changer le format de l'image.
 
 ## Paramètres

@@ -9,6 +9,8 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -18,6 +20,7 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.annotation.OptIn
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -46,6 +49,7 @@ import com.applicationtv.iptv.data.AspectMode
 import com.applicationtv.iptv.data.BufferSize
 import com.applicationtv.iptv.data.Preferences
 import com.applicationtv.iptv.data.Repository
+import com.applicationtv.iptv.useWholeScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -62,6 +66,7 @@ import kotlin.math.abs
  *  - Direct : ▲ / ▼ ou CH+ / CH- pour changer de chaîne, OK pour les commandes.
  *  - Films et séries : ◀ / ▶ pour reculer / avancer de 10 s, OK pour les commandes.
  *  - Touche MENU (ou bouton « Format » des commandes) : change le format de l'image.
+ *  - Téléphone : écarter deux doigts pour remplir l'écran (Zoom), les rapprocher pour revenir à l'original.
  */
 @OptIn(UnstableApi::class)
 class PlayerActivity : ComponentActivity() {
@@ -119,6 +124,7 @@ class PlayerActivity : ComponentActivity() {
         prefs = app.settings.preferences
         aspect = prefs.aspect
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        useWholeScreen(window)
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         playerView = PlayerView(this).apply {
@@ -155,6 +161,7 @@ class PlayerActivity : ComponentActivity() {
         addAspectButton(root)
         setContentView(root)
         hideSystemBars(root)
+        keepControlsOutOfCutout(root)
 
         onBackPressedDispatcher.addCallback(this) {
             if (playerView.isControllerFullyVisible) playerView.hideController() else finish()
@@ -225,13 +232,85 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    /** Passe au format suivant (Original → Étiré → Zoom → 16:9 → 4:3) et le mémorise. */
+    /** Passe au format suivant (Original → Étiré → Zoom → 16:9 → 4:3). */
     private fun cycleAspect() {
         val modes = AspectMode.entries
-        aspect = modes[(aspect.ordinal + 1) % modes.size]
-        app.settings.preferences = app.settings.preferences.copy(aspect = aspect)
+        setAspect(modes[(aspect.ordinal + 1) % modes.size])
+    }
+
+    /** Applique et mémorise le format de l'image. */
+    private fun setAspect(mode: AspectMode) {
+        aspect = mode
+        app.settings.preferences = app.settings.preferences.copy(aspect = mode)
         applyAspect()
-        showInfo("Format de l'image : ${aspect.label}", 2_500)
+        showInfo("Format de l'image : ${mode.label}", 2_500)
+    }
+
+    /**
+     * La vidéo occupe tout l'écran (encoche comprise), mais les commandes et
+     * les infos restent hors de l'encoche pour rester visibles.
+     */
+    private fun keepControlsOutOfCutout(root: View) {
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val cut = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            playerView.findViewById<View>(androidx.media3.ui.R.id.exo_controller)
+                ?.setPadding(cut.left, cut.top, cut.right, cut.bottom)
+            (infoView.layoutParams as? FrameLayout.LayoutParams)?.let {
+                it.setMargins(dp(32) + cut.left, dp(24) + cut.top, dp(32) + cut.right, dp(24))
+                infoView.layoutParams = it
+            }
+            if (!aspectButtonInControls) {
+                (aspectButton?.layoutParams as? FrameLayout.LayoutParams)?.let {
+                    it.setMargins(dp(24), dp(24) + cut.top, dp(32) + cut.right, dp(24))
+                    aspectButton?.layoutParams = it
+                }
+            }
+            insets
+        }
+    }
+
+    // ------------------------------------------------------------------ Zoom à deux doigts (téléphone)
+
+    private var pinching = false
+    private var pinchScale = 1f
+
+    private val pinchDetector by lazy {
+        ScaleGestureDetector(
+            this,
+            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                    pinching = true
+                    pinchScale = 1f
+                    return true
+                }
+
+                override fun onScale(detector: ScaleGestureDetector): Boolean {
+                    pinchScale *= detector.scaleFactor
+                    return true
+                }
+
+                override fun onScaleEnd(detector: ScaleGestureDetector) {
+                    when {
+                        pinchScale > 1.15f && aspect != AspectMode.ZOOM -> setAspect(AspectMode.ZOOM)
+                        pinchScale < 0.87f && aspect != AspectMode.FIT -> setAspect(AspectMode.FIT)
+                    }
+                }
+            },
+        ).apply { isQuickScaleEnabled = false } // pas de zoom par double appui
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (exoPlayer == null) return super.dispatchTouchEvent(event)
+        pinchDetector.onTouchEvent(event)
+        if (!pinching) return super.dispatchTouchEvent(event)
+        // Pendant le geste, les commandes ne doivent pas s'afficher ou se masquer.
+        val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+        super.dispatchTouchEvent(cancel)
+        cancel.recycle()
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            pinching = false
+        }
+        return true
     }
 
     private fun applyAspect() {

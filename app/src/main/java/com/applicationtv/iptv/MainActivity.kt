@@ -3,7 +3,10 @@ package com.applicationtv.iptv
 import android.app.UiModeManager
 import android.content.res.Configuration
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.view.Window
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -12,8 +15,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -37,11 +44,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        useWholeScreen(window)
         // Sur un téléviseur, on regarde l'écran de loin : textes un peu plus grands.
         val isTv = (getSystemService(UI_MODE_SERVICE) as UiModeManager).currentModeType ==
             Configuration.UI_MODE_TYPE_TELEVISION
         val settings = IptvApplication.instance.settings
         setContent {
+            // Téléphone ou tablette en paysage : plein écran (barres système masquées,
+            // un glissement depuis le bord les fait réapparaître un instant).
+            val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+            LaunchedEffect(landscape) { setFullScreen(landscape && !isTv) }
+
             // Le thème et la taille du texte s'appliquent dès qu'on les change dans les Paramètres.
             val prefs = settings.preferences
             IptvTheme(
@@ -57,6 +70,29 @@ class MainActivity : ComponentActivity() {
                     AppNavigation()
                 }
             }
+        }
+    }
+
+    private fun setFullScreen(fullScreen: Boolean) {
+        WindowInsetsControllerCompat(window, window.decorView).run {
+            if (fullScreen) {
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+}
+
+/**
+ * Utilise tout l'écran, y compris la zone de l'encoche (caméra) en paysage.
+ * Les textes et boutons restent hors de l'encoche grâce aux marges de sécurité.
+ */
+internal fun useWholeScreen(window: Window) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
     }
 }

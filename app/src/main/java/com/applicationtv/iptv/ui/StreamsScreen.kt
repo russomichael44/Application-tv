@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -177,7 +178,8 @@ private fun ChannelList(
     val listState = rememberLazyListState()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Grand écran (TV, tablette) : textes et logos plus grands.
-        val large = maxWidth >= 600.dp
+        // Téléphone en paysage : lignes plus compactes pour voir plus de chaînes.
+        val large = maxWidth >= 600.dp && LocalConfiguration.current.screenHeightDp >= 480
         val nameStyle = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium
         val logoWidth = if (large) 96.dp else 72.dp
         val logoHeight = if (large) 60.dp else 48.dp

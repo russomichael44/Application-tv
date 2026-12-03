@@ -40,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -403,7 +404,13 @@ private fun DetailHeader(
             ScreenHeader(title = "", onBack = onBack)
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val wide = maxWidth >= 600.dp
-                val posterWidth: Dp = if (wide) 210.dp else 120.dp
+                // Téléphone en paysage : écran large mais peu haut, affiche plus petite.
+                val shortScreen = LocalConfiguration.current.screenHeightDp < 480
+                val posterWidth: Dp = when {
+                    !wide -> 120.dp
+                    shortScreen -> 140.dp
+                    else -> 210.dp
+                }
                 val posterImage = @Composable {
                     RemoteImage(
                         url = poster,
@@ -417,7 +424,11 @@ private fun DetailHeader(
                 val titleBlock = @Composable {
                     Text(
                         title,
-                        style = if (wide) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall,
+                        style = when {
+                            !wide -> MaterialTheme.typography.headlineSmall
+                            shortScreen -> MaterialTheme.typography.headlineMedium
+                            else -> MaterialTheme.typography.headlineLarge
+                        },
                         fontWeight = FontWeight.Bold,
                     )
                     if (meta.isNotEmpty()) {

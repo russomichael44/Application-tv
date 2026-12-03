@@ -1,5 +1,6 @@
 package com.applicationtv.iptv.ui
 
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -38,6 +40,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -102,29 +105,95 @@ fun HomeScreen(onOpen: (ContentType) -> Unit, onPlaylists: () -> Unit, onSetting
         )
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 40.dp, vertical = 28.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Filled.LiveTv,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(40.dp),
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+    val isTv = (LocalConfiguration.current.uiMode and Configuration.UI_MODE_TYPE_MASK) ==
+        Configuration.UI_MODE_TYPE_TELEVISION
+    val subtitle = if (app.settings.loginMode == LoginMode.M3U) {
+        "Liste M3U" + (app.repository.m3uSummary()?.let { " · $it" } ?: "")
+    } else {
+        accountSummary(account, app.settings.username)
+    }
+
+    // Les tuiles se partagent toute la hauteur de l'écran (portrait, paysage, TV).
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 600.dp
+        val compact = maxHeight < 480.dp // téléphone en paysage
+        val tooSmall = maxHeight < 300.dp // très petite fenêtre : on fait défiler
+        val gap = if (compact) 12.dp else 20.dp
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (tooSmall) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .padding(horizontal = if (compact) 24.dp else 40.dp, vertical = if (compact) 12.dp else 28.dp),
+            verticalArrangement = Arrangement.spacedBy(gap),
+        ) {
+            HomeHeader(playlistName = playlist?.name, subtitle = subtitle, compact = compact)
+            Spacer(Modifier.height(if (compact) 0.dp else 8.dp))
+
+            if (wide) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (tooSmall) Modifier.height(140.dp) else Modifier.weight(2.2f)),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                ) {
+                    mainTiles.forEachIndexed { index, tile ->
+                        Tile(index, tile, Modifier.weight(1f).fillMaxHeight(), horizontal = false)
+                    }
+                }
+            } else {
+                mainTiles.forEachIndexed { index, tile ->
+                    Tile(
+                        index,
+                        tile,
+                        Modifier
+                            .fillMaxWidth()
+                            .then(if (tooSmall) Modifier.height(88.dp) else Modifier.weight(1f)),
+                        horizontal = true,
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (tooSmall) Modifier.height(72.dp) else Modifier.weight(if (wide) 1f else 0.8f)),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+            ) {
+                Tile(3, playlistsTile, Modifier.weight(1f).fillMaxHeight(), horizontal = true)
+                Tile(4, settingsTile, Modifier.weight(1f).fillMaxHeight(), horizontal = true)
+            }
+
+            if (isTv && !compact) {
+                Text(
+                    "Astuce : utilisez les flèches de la télécommande pour vous déplacer et OK pour valider.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AppColors.TextSecondary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeHeader(playlistName: String?, subtitle: String, compact: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            Icons.Filled.LiveTv,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(if (compact) 32.dp else 40.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "Application TV",
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
                 )
-                if (playlist != null) {
+                if (compact && playlistName != null) {
                     Text(
-                        "Playlist : ${playlist.name}",
+                        "  ·  $playlistName",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold,
@@ -133,47 +202,24 @@ fun HomeScreen(onOpen: (ContentType) -> Unit, onPlaylists: () -> Unit, onSetting
                     )
                 }
             }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            if (app.settings.loginMode == LoginMode.M3U) {
-                "Liste M3U" + (app.repository.m3uSummary()?.let { " · $it" } ?: "")
-            } else {
-                accountSummary(account, app.settings.username)
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = AppColors.TextSecondary,
-        )
-        Spacer(Modifier.height(28.dp))
-
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val wide = maxWidth >= 600.dp
-            val tileHeight = if (maxWidth >= 840.dp) 200.dp else 160.dp
-            Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                if (wide) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        mainTiles.forEachIndexed { index, tile ->
-                            Tile(index, tile, Modifier.weight(1f).height(tileHeight), horizontal = false)
-                        }
-                    }
-                } else {
-                    mainTiles.forEachIndexed { index, tile ->
-                        Tile(index, tile, Modifier.fillMaxWidth().height(96.dp), horizontal = true)
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    Tile(3, playlistsTile, Modifier.weight(1f).height(if (wide) 92.dp else 80.dp), horizontal = true)
-                    Tile(4, settingsTile, Modifier.weight(1f).height(if (wide) 92.dp else 80.dp), horizontal = true)
-                }
+            if (!compact && playlistName != null) {
+                Text(
+                    "Playlist : $playlistName",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = AppColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-
-        Spacer(Modifier.height(28.dp))
-        Text(
-            "Astuce : utilisez les flèches de la télécommande pour vous déplacer et OK pour valider.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = AppColors.TextSecondary,
-        )
     }
 }
 
@@ -192,19 +238,25 @@ private fun HomeTileCard(
         focusRequester = focusRequester,
         focusScale = 1.06f,
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Brush.linearGradient(tile.colors)),
-            contentAlignment = if (horizontal) Alignment.CenterStart else Alignment.Center,
+            contentAlignment = Alignment.Center,
         ) {
-            if (horizontal) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(tile.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(40.dp))
-                    Spacer(Modifier.width(16.dp))
+            // Icône au-dessus du texte s'il y a la place, sinon à côté.
+            val stacked = !horizontal && maxHeight >= 120.dp
+            val stackedIcon = if (maxHeight >= 170.dp) 56.dp else 44.dp
+            val rowIcon = if (maxHeight >= 64.dp) 40.dp else 28.dp
+            if (stacked) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        tile.icon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(stackedIcon),
+                    )
+                    Spacer(Modifier.height(10.dp))
                     Text(
                         tile.label,
                         color = Color.White,
@@ -215,9 +267,20 @@ private fun HomeTileCard(
                     )
                 }
             } else {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(tile.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(56.dp))
-                    Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = if (horizontal) Arrangement.Start else Arrangement.Center,
+                ) {
+                    Icon(
+                        tile.icon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(rowIcon),
+                    )
+                    Spacer(Modifier.width(14.dp))
                     Text(
                         tile.label,
                         color = Color.White,
