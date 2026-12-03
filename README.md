@@ -13,6 +13,8 @@ Application Android (téléphone, tablette, **Android TV / Google TV / Fire TV**
 - **Séries** : saisons, épisodes, reprise et épisode suivant automatique.
 - **Favoris** (étoile) pour les chaînes, films et séries.
 - **Téléphone en paysage** : l'application passe en plein écran et l'accueil s'adapte à la hauteur de l'écran ; pendant la lecture, la vidéo occupe tout l'écran (encoche comprise). Écarter deux doigts sur la vidéo la fait remplir l'écran (Zoom), les rapprocher revient au format d'origine.
+- **Cadenas** : pendant la lecture, le bouton cadenas (barre des commandes) verrouille l'écran ; les appuis sont ignorés. Toucher l'écran fait apparaître « Déverrouiller ».
+- **Chromecast** (téléphones et tablettes) : bouton Chromecast dans la barre des commandes, choix de l'appareil sur le même Wi-Fi, puis lecture sur la TV avec pause, chaîne/épisode précédent ou suivant, avance/retour, volume et arrêt de la diffusion. Les chaînes en direct sont envoyées au format HLS (.m3u8). Le Chromecast ne lit pas tous les formats (ex. certains MKV ou serveurs incompatibles).
 - **Utilisable à la télécommande** : en direct, ▲/▼ ou CH+/CH− pour zapper ; en film, ◀/▶ pour reculer/avancer de 10 s ; OK pour afficher les commandes (pistes audio, sous-titres, format de l'image) ; MENU pour changer le format de l'image.
 
 ## Paramètres

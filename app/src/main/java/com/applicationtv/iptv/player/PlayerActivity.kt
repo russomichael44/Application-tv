@@ -1,6 +1,7 @@
 package com.applicationtv.iptv.player
 
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
@@ -15,6 +16,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -24,6 +26,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -45,6 +48,7 @@ import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.applicationtv.iptv.IptvApplication
+import com.applicationtv.iptv.R
 import com.applicationtv.iptv.data.AspectMode
 import com.applicationtv.iptv.data.BufferSize
 import com.applicationtv.iptv.data.Preferences
@@ -67,6 +71,8 @@ import kotlin.math.abs
  *  - Films et séries : ◀ / ▶ pour reculer / avancer de 10 s, OK pour les commandes.
  *  - Touche MENU (ou bouton « Format » des commandes) : change le format de l'image.
  *  - Téléphone : écarter deux doigts pour remplir l'écran (Zoom), les rapprocher pour revenir à l'original.
+ *  - Cadenas : verrouille l'écran (les appuis sont ignorés jusqu'au déverrouillage).
+ *  - Chromecast : diffuse la vidéo sur la TV (téléphones et tablettes).
  */
 @OptIn(UnstableApi::class)
 class PlayerActivity : ComponentActivity() {
@@ -78,10 +84,32 @@ class PlayerActivity : ComponentActivity() {
     private var exoPlayer: ExoPlayer? = null
     private var aspect = AspectMode.FIT
     private var aspectButton: TextView? = null
-    private var aspectButtonInControls = false
+
+    /** Barre de boutons affichée en haut à droite si la barre du lecteur est introuvable. */
+    private var overlayBar: LinearLayout? = null
+
+    // Verrouillage de l'écran
+    private var locked = false
+    private var lockGestureOnButton = false
+    private lateinit var unlockButton: TextView
+
+    // Chromecast
+    private var cast: CastSupport? = null
+    private var castActive = false
+    private var castMessage: String? = null
+    private var castStopPosition: Long? = null
+    private var restartLocalOnStart = false
+    private lateinit var castOverlay: LinearLayout
+    private lateinit var castDeviceView: TextView
+    private lateinit var castTitleView: TextView
+    private lateinit var castStatusView: TextView
+    private lateinit var castPlayPause: TextView
+    private lateinit var castPrevious: TextView
+    private lateinit var castNext: TextView
 
     private val handler = Handler(Looper.getMainLooper())
     private val hideInfo = Runnable { infoView.visibility = View.GONE }
+    private val hideUnlock = Runnable { unlockButton.visibility = View.GONE }
     private val retryRunnable = Runnable { reconnect() }
     private val zapRunnable = Runnable {
         val target = pendingIndex
@@ -140,7 +168,7 @@ class PlayerActivity : ComponentActivity() {
                 PlayerView.ControllerVisibilityListener { visibility ->
                     val item = current
                     if (visibility == View.VISIBLE && item != null) showInfo(infoText(item, null))
-                    if (!aspectButtonInControls) aspectButton?.visibility = visibility
+                    overlayBar?.visibility = visibility
                 },
             )
         }
@@ -156,65 +184,338 @@ class PlayerActivity : ComponentActivity() {
             setPadding(dp(16), dp(10), dp(16), dp(10))
             visibility = View.GONE
         }
+        cast = CastSupport.create(this, castListener)
         root.addView(playerView)
+        root.addView(buildCastOverlay())
         root.addView(infoView)
-        addAspectButton(root)
+        root.addView(buildUnlockButton())
+        addControlButtons(root)
         setContentView(root)
         hideSystemBars(root)
         keepControlsOutOfCutout(root)
 
         onBackPressedDispatcher.addCallback(this) {
-            if (playerView.isControllerFullyVisible) playerView.hideController() else finish()
+            when {
+                locked -> showUnlockButton()
+                playerView.isControllerFullyVisible -> playerView.hideController()
+                else -> finish()
+            }
         }
 
         val player = buildPlayer()
         exoPlayer = player
         playerView.player = QueuePlayer(player)
         applyAspect()
+        // Un Chromecast déjà connecté : la vidéo part directement sur la TV.
+        if (cast?.isConnected == true) enterCastMode()
         play(PlayerQueue.index, firstStart = true)
     }
 
     // ------------------------------------------------------------------ Format de l'image
 
     /**
-     * Bouton « Format : … » : placé dans la barre des commandes du lecteur
-     * (à côté des sous-titres et réglages), sinon en haut à droite.
+     * Boutons ajoutés à la barre des commandes du lecteur (à côté des sous-titres
+     * et réglages) : Chromecast, cadenas et format de l'image.
+     * Si cette barre est introuvable, ils sont affichés en haut à droite.
      */
-    private fun addAspectButton(root: FrameLayout) {
-        val button = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            textSize = 16f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setPadding(dp(16), dp(8), dp(16), dp(8))
-            isFocusable = true
-            isClickable = true
-            background = pillBackground()
+    private fun addControlButtons(root: FrameLayout) {
+        val format = pillText("Format").apply {
             contentDescription = "Format de l'image"
             setOnClickListener { cycleAspect() }
         }
-        aspectButton = button
+        aspectButton = format
+        val buttons = listOfNotNull(
+            cast?.let { support ->
+                iconButton(R.drawable.ic_cast, "Diffuser sur un Chromecast") { support.showDevicePicker() }
+            },
+            iconButton(R.drawable.ic_lock, "Verrouiller l'écran") { lock() },
+            format,
+        )
         val controls = playerView.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_basic_controls)
-        if (controls is LinearLayout) {
-            controls.addView(
+        val bar = if (controls is LinearLayout) {
+            controls
+        } else {
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                visibility = View.GONE
+                root.addView(
+                    this,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.TOP or Gravity.END,
+                    ).apply { setMargins(dp(24), dp(24), dp(32), dp(24)) },
+                )
+                overlayBar = this
+            }
+        }
+        buttons.forEachIndexed { index, button ->
+            bar.addView(
                 button,
-                0,
+                index,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     gravity = Gravity.CENTER_VERTICAL
                     marginEnd = dp(8)
                 },
             )
-            aspectButtonInControls = true
-        } else {
-            button.visibility = View.GONE
-            root.addView(
-                button,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.TOP or Gravity.END,
-                ).apply { setMargins(dp(24), dp(24), dp(32), dp(24)) },
+        }
+    }
+
+    private fun pillText(label: String, size: Float = 16f) = TextView(this).apply {
+        text = label
+        setTextColor(Color.WHITE)
+        textSize = size
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        setPadding(dp(16), dp(8), dp(16), dp(8))
+        isFocusable = true
+        isClickable = true
+        background = pillBackground()
+    }
+
+    private fun iconButton(icon: Int, description: String, onClick: () -> Unit) = ImageView(this).apply {
+        setImageResource(icon)
+        setColorFilter(Color.WHITE)
+        contentDescription = description
+        setPadding(dp(12), dp(8), dp(12), dp(8))
+        isFocusable = true
+        isClickable = true
+        background = pillBackground()
+        setOnClickListener { onClick() }
+    }
+
+    // ------------------------------------------------------------------ Verrouillage de l'écran
+
+    private fun buildUnlockButton(): View {
+        unlockButton = pillText("Déverrouiller", 18f).apply {
+            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_lock, 0, 0, 0)
+            compoundDrawablePadding = dp(10)
+            setPadding(dp(20), dp(14), dp(24), dp(14))
+            contentDescription = "Déverrouiller l'écran"
+            visibility = View.GONE
+            setOnClickListener { unlock() }
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_VERTICAL or Gravity.START,
+            ).apply { setMargins(dp(40), 0, 0, 0) }
+        }
+        return unlockButton
+    }
+
+    /** Verrouille l'écran : plus aucun appui n'agit sur le lecteur. */
+    private fun lock() {
+        locked = true
+        playerView.hideController()
+        playerView.useController = false
+        overlayBar?.visibility = View.GONE
+        showInfo("Écran verrouillé · touchez l'écran puis le cadenas pour déverrouiller", 3_000)
+        showUnlockButton()
+    }
+
+    private fun unlock() {
+        locked = false
+        handler.removeCallbacks(hideUnlock)
+        unlockButton.visibility = View.GONE
+        if (!castActive) {
+            playerView.useController = true
+            playerView.showController()
+        }
+        showInfo("Écran déverrouillé", 1_500)
+    }
+
+    /** Affiche le bouton « Déverrouiller » quelques secondes. */
+    private fun showUnlockButton() {
+        unlockButton.visibility = View.VISIBLE
+        unlockButton.requestFocus()
+        handler.removeCallbacks(hideUnlock)
+        handler.postDelayed(hideUnlock, 3_000)
+    }
+
+    /** Écran verrouillé : seuls le volume et le bouton « Déverrouiller » fonctionnent. */
+    private fun handleLockedKey(event: KeyEvent): Boolean {
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE ->
+                return super.dispatchKeyEvent(event)
+        }
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            val ok = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                event.keyCode == KeyEvent.KEYCODE_ENTER ||
+                event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+            if (ok && unlockButton.isShown) {
+                consumedKeyCode = event.keyCode
+                unlock()
+            } else {
+                showUnlockButton()
+            }
+        }
+        return true
+    }
+
+    private fun isInside(view: View, event: MotionEvent): Boolean {
+        val bounds = Rect()
+        return view.getGlobalVisibleRect(bounds) && bounds.contains(event.x.toInt(), event.y.toInt())
+    }
+
+    // ------------------------------------------------------------------ Chromecast
+
+    private val castListener = object : CastSupport.Listener {
+        override fun onCastConnected() {
+            if (castActive) {
+                updateCastOverlay()
+                return
+            }
+            val item = current ?: return
+            val position = if (item.isLive) 0L else exoPlayer?.currentPosition ?: 0L
+            saveProgress()
+            enterCastMode()
+            play(PlayerQueue.index, firstStart = true, startAt = position)
+        }
+
+        override fun onCastEnding() {
+            if (!castActive) return
+            saveProgress()
+            castStopPosition = cast?.positionMs
+        }
+
+        override fun onCastDisconnected() {
+            if (!castActive) return
+            castActive = false
+            castMessage = null
+            updateCastOverlay()
+            if (!locked) playerView.useController = true
+            // Reprise sur cet appareil, là où la TV s'est arrêtée.
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                showInfo("Diffusion terminée : lecture sur cet appareil.", 3_000)
+                play(PlayerQueue.index, firstStart = true, startAt = castStopPosition)
+            } else {
+                restartLocalOnStart = true
+            }
+        }
+
+        override fun onCastStatusChanged() = updateCastOverlay()
+
+        override fun onCastItemEnded() {
+            val item = current ?: return
+            if (!item.isLive && prefs.autoNext && PlayerQueue.index < items.lastIndex) {
+                play(PlayerQueue.index + 1)
+            } else {
+                updateCastOverlay()
+            }
+        }
+
+        override fun onCastMessage(message: String) {
+            if (castActive) {
+                castMessage = message
+                updateCastOverlay()
+            } else {
+                showInfo(message, 4_000)
+            }
+        }
+    }
+
+    /** La vidéo est lue sur la TV : le lecteur de l'appareil s'arrête (une seule connexion au serveur). */
+    private fun enterCastMode() {
+        castActive = true
+        castMessage = null
+        handler.removeCallbacks(retryRunnable)
+        playerView.hideController()
+        playerView.useController = false
+        exoPlayer?.let {
+            it.playWhenReady = false
+            it.stop()
+        }
+        updateCastOverlay()
+    }
+
+    private fun buildCastOverlay(): View {
+        fun label(size: Float, color: Int = Color.WHITE, bold: Boolean = false) = TextView(this).apply {
+            textSize = size
+            setTextColor(color)
+            gravity = Gravity.CENTER
+            if (bold) typeface = Typeface.DEFAULT_BOLD
+        }
+        fun wrap(top: Int = 0) = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = top }
+
+        castDeviceView = label(22f, bold = true)
+        castTitleView = label(18f)
+        castStatusView = label(15f, color = 0xFFCAD2DC.toInt())
+        castPrevious = pillText("◀  Précédent").apply { setOnClickListener { stepItem(-1) } }
+        castPlayPause = pillText("Pause").apply { setOnClickListener { cast?.togglePause() } }
+        castNext = pillText("Suivant  ▶").apply { setOnClickListener { stepItem(+1) } }
+        val stop = pillText("Arrêter la diffusion").apply { setOnClickListener { cast?.stop() } }
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            listOf(castPrevious, castPlayPause, castNext, stop).forEach { button ->
+                addView(
+                    button,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                        .apply { setMargins(dp(6), 0, dp(6), 0) },
+                )
+            }
+        }
+        castOverlay = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(0xF20B1020.toInt())
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+            visibility = View.GONE
+            isClickable = true // les appuis ne passent pas au lecteur en dessous
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            addView(
+                ImageView(context).apply {
+                    setImageResource(R.drawable.ic_cast_connected)
+                    setColorFilter(0xFF7AA5FF.toInt())
+                },
+                LinearLayout.LayoutParams(dp(64), dp(64)),
             )
+            addView(castDeviceView, wrap(dp(12)))
+            addView(castTitleView, wrap(dp(8)))
+            addView(castStatusView, wrap(dp(6)))
+            addView(buttons, wrap(dp(20)))
+            addView(
+                label(14f, color = 0xFFCAD2DC.toInt()).apply {
+                    text = "Vous pouvez quitter le lecteur : la diffusion continue sur la TV."
+                },
+                wrap(dp(18)),
+            )
+        }
+        return castOverlay
+    }
+
+    private fun updateCastOverlay() {
+        val support = cast ?: return
+        castOverlay.visibility = if (castActive) View.VISIBLE else View.GONE
+        if (!castActive) return
+        val item = current
+        castDeviceView.text = "Diffusion sur « ${support.deviceName} »"
+        castTitleView.text = when {
+            item == null -> ""
+            item.isLive -> listOfNotNull(item.subtitle, item.title).joinToString("   ")
+            else -> listOfNotNull(item.title, item.subtitle).joinToString("\n")
+        }
+        castStatusView.text = castMessage ?: when {
+            support.isBuffering -> "Chargement…"
+            support.isPlaying -> "Lecture en cours"
+            else -> "En pause"
+        }
+        castPlayPause.text = if (support.isPlaying) "Pause" else "Lecture"
+        val several = items.size > 1
+        castPrevious.visibility = if (several) View.VISIBLE else View.GONE
+        castNext.visibility = if (several) View.VISIBLE else View.GONE
+    }
+
+    /** Élément précédent / suivant (chaîne ou épisode). */
+    private fun stepItem(delta: Int) {
+        val item = current ?: return
+        val target = PlayerQueue.index + delta
+        when {
+            item.isLive && items.size > 1 -> play(target.mod(items.size))
+            target in items.indices -> play(target)
         }
     }
 
@@ -259,12 +560,17 @@ class PlayerActivity : ComponentActivity() {
                 it.setMargins(dp(32) + cut.left, dp(24) + cut.top, dp(32) + cut.right, dp(24))
                 infoView.layoutParams = it
             }
-            if (!aspectButtonInControls) {
-                (aspectButton?.layoutParams as? FrameLayout.LayoutParams)?.let {
+            overlayBar?.let { bar ->
+                (bar.layoutParams as? FrameLayout.LayoutParams)?.let {
                     it.setMargins(dp(24), dp(24) + cut.top, dp(32) + cut.right, dp(24))
-                    aspectButton?.layoutParams = it
+                    bar.layoutParams = it
                 }
             }
+            (unlockButton.layoutParams as? FrameLayout.LayoutParams)?.let {
+                it.setMargins(dp(40) + cut.left, 0, 0, 0)
+                unlockButton.layoutParams = it
+            }
+            castOverlay.setPadding(dp(24) + cut.left, dp(24) + cut.top, dp(24) + cut.right, dp(24) + cut.bottom)
             insets
         }
     }
@@ -300,7 +606,16 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (exoPlayer == null) return super.dispatchTouchEvent(event)
+        if (locked) {
+            // Écran verrouillé : un appui fait apparaître le bouton « Déverrouiller »,
+            // qui est le seul à réagir.
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                lockGestureOnButton = unlockButton.isShown && isInside(unlockButton, event)
+                showUnlockButton()
+            }
+            return if (lockGestureOnButton) super.dispatchTouchEvent(event) else true
+        }
+        if (exoPlayer == null || castActive) return super.dispatchTouchEvent(event)
         pinchDetector.onTouchEvent(event)
         if (!pinching) return super.dispatchTouchEvent(event)
         // Pendant le geste, les commandes ne doivent pas s'afficher ou se masquer.
@@ -383,7 +698,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     /** Lance l'élément [index] de la file de lecture. */
-    private fun play(index: Int, firstStart: Boolean = false) {
+    private fun play(index: Int, firstStart: Boolean = false, startAt: Long? = null) {
         val player = exoPlayer ?: return
         if (!firstStart) saveProgress()
         handler.removeCallbacks(retryRunnable)
@@ -391,15 +706,27 @@ class PlayerActivity : ComponentActivity() {
         PlayerQueue.index = index
         val item = items[index]
 
-        val mediaItem = mediaItemFor(item)
-
         val fromBeginning = firstStart && PlayerQueue.startFromBeginning
         PlayerQueue.startFromBeginning = false
-        val resumeAt = if (!item.isLive && prefs.resume && !fromBeginning) {
+        val resumeAt = startAt?.takeIf { !item.isLive && it > 0 } ?: if (!item.isLive && prefs.resume && !fromBeginning) {
             item.progressKey?.let { app.progress.resumePosition(it) }
         } else {
             null
         }
+
+        if (castActive) {
+            // Diffusion en cours : la vidéo est envoyée au Chromecast.
+            castMessage = null
+            cast?.load(item, resumeAt ?: 0L)
+            updateCastOverlay()
+            epgText = null
+            epgJob?.cancel()
+            showInfo(infoText(item, resumeAt))
+            if (item.isLive) loadEpg(item)
+            return
+        }
+
+        val mediaItem = mediaItemFor(item)
         if (resumeAt != null) player.setMediaItem(mediaItem, resumeAt) else player.setMediaItem(mediaItem)
         player.prepare()
         player.playWhenReady = true
@@ -533,6 +860,13 @@ class PlayerActivity : ComponentActivity() {
     // ------------------------------------------------------------------ Télécommande
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (castActive && (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            // Volume de la TV pendant la diffusion.
+            if (event.action == KeyEvent.ACTION_DOWN) cast?.changeVolume(code == KeyEvent.KEYCODE_VOLUME_UP)
+            return true
+        }
+        if (locked) return handleLockedKey(event)
         val item = current
         if (item != null && exoPlayer != null) {
             if (event.action == KeyEvent.ACTION_UP && event.keyCode == consumedKeyCode) {
@@ -564,6 +898,10 @@ class PlayerActivity : ComponentActivity() {
                 cycleAspect()
                 true
             }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                if (castActive) cast?.togglePause()
+                castActive
+            }
             else -> false
         }
     }
@@ -581,6 +919,15 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun seekBy(deltaMs: Long): Boolean {
+        if (castActive) {
+            val support = cast ?: return false
+            val duration = support.durationMs
+            val target = ((support.positionMs ?: 0L) + deltaMs).coerceIn(0L, duration ?: Long.MAX_VALUE)
+            support.seekTo(target)
+            val sign = if (deltaMs > 0) "+" else "−"
+            showInfo("$sign${abs(deltaMs) / 1000} s   ${formatTime(target)}${duration?.let { " / ${formatTime(it)}" } ?: ""}", 1_500)
+            return true
+        }
         val player = exoPlayer ?: return false
         if (!player.isCurrentMediaItemSeekable) return false
         val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 }
@@ -596,6 +943,14 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (restartLocalOnStart) {
+            // La diffusion s'est arrêtée pendant que l'application était en arrière-plan.
+            restartLocalOnStart = false
+            resumeOnStart = false
+            play(PlayerQueue.index, firstStart = true, startAt = castStopPosition)
+            return
+        }
+        if (castActive) return
         if (resumeOnStart) {
             resumeOnStart = false
             exoPlayer?.let { player ->
@@ -612,6 +967,7 @@ class PlayerActivity : ComponentActivity() {
         super.onStop()
         val player = exoPlayer ?: return
         saveProgress()
+        if (castActive) return // la TV continue la lecture
         resumeOnStart = player.playWhenReady
         if (current?.isLive == true) player.stop() else player.pause()
     }
@@ -619,17 +975,26 @@ class PlayerActivity : ComponentActivity() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         saveProgress()
+        cast?.release()
         exoPlayer?.release()
         exoPlayer = null
         super.onDestroy()
     }
 
     private fun saveProgress() {
-        val player = exoPlayer ?: return
         val key = current?.progressKey ?: return
-        val duration = player.duration
+        val position: Long
+        val duration: Long
+        if (castActive) {
+            position = cast?.positionMs ?: return
+            duration = cast?.durationMs ?: return
+        } else {
+            val player = exoPlayer ?: return
+            position = player.currentPosition
+            duration = player.duration
+        }
         if (duration == C.TIME_UNSET || duration <= 0) return
-        app.progress.save(key, player.currentPosition, duration)
+        app.progress.save(key, position, duration)
     }
 
     private fun hideSystemBars(view: View) {

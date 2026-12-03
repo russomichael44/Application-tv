@@ -24,6 +24,8 @@ data class PlayItem(
     val url: String,
     val isLive: Boolean,
     val streamId: String,
+    /** Logo ou affiche (affiché sur la TV pendant la diffusion Chromecast). */
+    val image: String? = null,
 )
 
 /** File de lecture partagée entre les écrans et le lecteur. */
@@ -49,6 +51,7 @@ object Playback {
                 url = it.url ?: StreamUrls.live(credentials, it.id, hls),
                 isLive = true,
                 streamId = it.id,
+                image = it.image,
             )
         }
     }
