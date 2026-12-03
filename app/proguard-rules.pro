@@ -3,3 +3,7 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# Décodeur FFmpeg chargé par réflexion par DefaultRenderersFactory.
+-keep class androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer { <init>(...); }
+-keep class androidx.media3.decoder.ffmpeg.FfmpegLibrary { *; }

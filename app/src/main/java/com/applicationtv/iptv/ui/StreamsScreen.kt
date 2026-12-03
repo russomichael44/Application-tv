@@ -51,6 +51,8 @@ import com.applicationtv.iptv.data.Catalog
 import com.applicationtv.iptv.data.ContentType
 import com.applicationtv.iptv.data.StreamItem
 import com.applicationtv.iptv.player.Playback
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Contenu d'un dossier : liste de chaînes, ou grille d'affiches pour les films et séries. */
 @Composable
@@ -67,12 +69,14 @@ fun StreamsScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var lastIndex by rememberSaveable { mutableIntStateOf(0) }
     val focus = remember { FocusRequester() }
-    val favoritesVersion = app.favorites.version.intValue
-
-    val load = rememberLoadable(type, folderId, if (folderId == FOLDER_FAVORITES) favoritesVersion else 0) {
-        when (folderId) {
-            FOLDER_FAVORITES -> app.favorites.list(type)
-            FOLDER_ALL -> {
+    // Les favoris se lisent directement (mis à jour dès qu'on ajoute/retire une étoile).
+    val load: Loadable<List<StreamItem>> = if (folderId == FOLDER_FAVORITES) {
+        val favorites = app.favorites.list(type)
+        val sortedFavorites = remember(favorites, prefs) { Catalog.sortItems(favorites, prefs.itemSort) }
+        Loadable(LoadState.Ready(sortedFavorites)) {}
+    } else {
+        rememberLoadable(type, folderId) {
+            val items = if (folderId == FOLDER_ALL) {
                 val all = app.repository.streams(type, null)
                 if (prefs.hideAdult) {
                     val hidden = app.repository.categories(type)
@@ -83,8 +87,11 @@ fun StreamsScreen(
                 } else {
                     all
                 }
+            } else {
+                app.repository.streams(type, folderId)
             }
-            else -> app.repository.streams(type, folderId)
+            // Le tri (parfois sur des dizaines de milliers d'éléments) se fait hors de l'écran.
+            withContext(Dispatchers.Default) { Catalog.sortItems(items, prefs.itemSort) }
         }
     }
 
@@ -109,10 +116,16 @@ fun StreamsScreen(
             LoadState.Loading -> LoadingBox()
             is LoadState.Error -> ErrorBox(state.message, load.retry)
             is LoadState.Ready -> {
-                val sorted = remember(state.data, prefs) { Catalog.sortItems(state.data, prefs.itemSort) }
+                val sorted = state.data
                 val needle = Catalog.normalize(query.trim())
+                val searchable = remember(sorted) { lazy { sorted.map { Catalog.normalize(it.name) } } }
                 val shown = remember(sorted, needle) {
-                    if (needle.isEmpty()) sorted else sorted.filter { Catalog.normalize(it.name).contains(needle) }
+                    if (needle.isEmpty()) {
+                        sorted
+                    } else {
+                        val names = searchable.value
+                        sorted.filterIndexed { i, _ -> names[i].contains(needle) }
+                    }
                 }
                 if (shown.isEmpty()) {
                     EmptyBox(

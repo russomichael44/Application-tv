@@ -49,6 +49,8 @@ import com.applicationtv.iptv.data.Catalog
 import com.applicationtv.iptv.data.ContentType
 import com.applicationtv.iptv.data.StreamItem
 import com.applicationtv.iptv.player.Playback
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Identifiants des dossiers « virtuels ». */
 const val FOLDER_FAVORITES = "__favoris__"
@@ -83,7 +85,14 @@ fun CategoriesScreen(
 
     val load = rememberLoadable(type) { app.repository.categories(type) }
     val searching = query.trim().length >= 2
-    val searchLoad = if (searching) rememberLoadable(type, "all") { app.repository.streams(type, null) } else null
+    val searchLoad = if (searching) {
+        rememberLoadable(type, "all") {
+            val all = app.repository.streams(type, null)
+            withContext(Dispatchers.Default) { all.map { it to Catalog.normalize(it.name) } }
+        }
+    } else {
+        null
+    }
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(
@@ -134,11 +143,10 @@ fun CategoriesScreen(
                     if (prefs.hideAdult) categories.filter { Catalog.isAdult(it.name) }.map { it.id }.toSet() else emptySet()
                 }
                 val searchState = searchLoad?.state
-                val allItems = when (searchState) {
+                val indexed = when (searchState) {
                     is LoadState.Ready -> searchState.data
                     else -> null
                 }
-                val indexed = remember(allItems) { allItems?.map { it to Catalog.normalize(it.name) } }
                 val results = remember(indexed, needle, hiddenCategoryIds) {
                     if (indexed == null || needle.length < 2) emptyList()
                     else indexed.asSequence()

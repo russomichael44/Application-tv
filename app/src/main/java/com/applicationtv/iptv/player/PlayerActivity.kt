@@ -68,7 +68,7 @@ class PlayerActivity : ComponentActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val hideInfo = Runnable { infoView.visibility = View.GONE }
-    private val retryRunnable = Runnable { exoPlayer?.let { it.prepare(); it.play() } }
+    private val retryRunnable = Runnable { reconnect() }
     private val zapRunnable = Runnable {
         val target = pendingIndex
         pendingIndex = -1
@@ -173,7 +173,10 @@ class PlayerActivity : ComponentActivity() {
             .setBufferDurationsMs(minBuffer, maxBuffer, startBuffer, rebuffer)
             .build()
 
-        val renderers = DefaultRenderersFactory(this).setEnableDecoderFallback(true)
+        // Décodeurs de l'appareil en priorité, FFmpeg en secours pour les formats audio non pris en charge.
+        val renderers = DefaultRenderersFactory(this)
+            .setEnableDecoderFallback(true)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -206,15 +209,7 @@ class PlayerActivity : ComponentActivity() {
         PlayerQueue.index = index
         val item = items[index]
 
-        val mediaItem = MediaItem.Builder()
-            .setUri(item.url)
-            .setMediaMetadata(
-                MediaMetadata.Builder().setTitle(item.title).setSubtitle(item.subtitle).build(),
-            )
-            .apply {
-                if (item.url.endsWith(".m3u8", ignoreCase = true)) setMimeType(MimeTypes.APPLICATION_M3U8)
-            }
-            .build()
+        val mediaItem = mediaItemFor(item)
 
         val fromBeginning = firstStart && PlayerQueue.startFromBeginning
         PlayerQueue.startFromBeginning = false
@@ -236,6 +231,27 @@ class PlayerActivity : ComponentActivity() {
         epgJob?.cancel()
         showInfo(infoText(item, resumeAt))
         if (item.isLive) loadEpg(item)
+    }
+
+    private fun mediaItemFor(item: PlayItem): MediaItem = MediaItem.Builder()
+        .setUri(item.url)
+        .setMediaMetadata(
+            MediaMetadata.Builder().setTitle(item.title).setSubtitle(item.subtitle).build(),
+        )
+        .apply {
+            if (item.url.endsWith(".m3u8", ignoreCase = true)) setMimeType(MimeTypes.APPLICATION_M3U8)
+        }
+        .build()
+
+    /** Relance le flux après une coupure (le direct repart au moment présent). */
+    private fun reconnect() {
+        val player = exoPlayer ?: return
+        val item = current ?: return
+        if (item.isLive) {
+            player.setMediaItem(mediaItemFor(item))
+        }
+        player.prepare()
+        player.play()
     }
 
     private fun onItemEnded() {

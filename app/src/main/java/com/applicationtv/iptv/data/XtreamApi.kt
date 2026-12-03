@@ -235,13 +235,13 @@ class XtreamApi(private val client: OkHttpClient) {
 
     private fun <T> get(url: HttpUrl, parse: (JsonReader) -> T): T {
         val request = Request.Builder().url(url).build()
-        client.newCall(request).execute().use { response ->
+        return client.newCall(request).execute().use { response ->
             if (response.code == 401 || response.code == 403) throw AuthException()
             if (!response.isSuccessful) throw HttpStatusException(response.code)
             val body = response.body ?: throw IOException("Réponse vide")
             val reader = JsonReader(InputStreamReader(body.byteStream(), Charsets.UTF_8))
             reader.isLenient = true
-            return reader.use { parse(it) }
+            reader.use { parse(it) }
         }
     }
 
