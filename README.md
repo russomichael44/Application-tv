@@ -1,6 +1,6 @@
 # TVPro – lecteur IPTV
 
-Application Android (téléphone, tablette, **Android TV / Google TV / Fire TV**) pour regarder un abonnement IPTV au format Xtream Codes.
+Application Android (téléphone, tablette, **Android TV / Google TV / Fire TV**) et **Windows (PC)** pour regarder un abonnement IPTV au format Xtream Codes ou M3U.
 
 - **Deux types de connexion** :
   - **Xtream Codes** : URL du serveur (pré-remplie avec `http://pro.ipcover.lol:8080/`), nom d'utilisateur et mot de passe. Donne en plus le guide TV, les résumés et les infos de l'abonnement.
@@ -52,6 +52,31 @@ Sur l'appareil, autorisez l'installation d'applications de sources inconnues.
 
 Compatible Android 5.0 et plus.
 
+## Version Windows (PC)
+
+Installateur Windows 10 / 11 (64 bits), compilé automatiquement et publié avec l'APK (lien direct, toujours à jour) :
+
+**https://github.com/russomichael44/Application-tv/releases/latest/download/TVPro-Windows.exe**
+
+- Double-cliquez sur `TVPro-Windows.exe` : l'installation se fait dans votre dossier utilisateur (pas besoin d'être administrateur) et ajoute TVPro au menu Démarrer et sur le Bureau. Une nouvelle version s'installe par-dessus l'ancienne.
+- L'installateur n'est pas signé : Windows peut afficher « Windows a protégé votre ordinateur ». Cliquez sur **Informations complémentaires**, puis **Exécuter quand même**.
+- **VLC est inclus** : rien d'autre à installer. La vidéo s'affiche dans la fenêtre TVPro.
+- Mêmes fonctions que sur Android : playlists Xtream Codes et M3U (plusieurs playlists), TV en direct, films et séries rangés par dossier, recherche, favoris, reprise de lecture, épisode suivant automatique, thèmes, taille du texte, format de l'image, pistes audio et sous-titres, bouton Actualiser. Pas de QR code ni de Chromecast sur PC.
+- Réglages et playlists enregistrés dans `%APPDATA%\TVPro`.
+
+Raccourcis clavier pendant la lecture :
+
+| Touche | Action |
+| --- | --- |
+| Espace ou K | Pause / lecture |
+| ← / → | Reculer / avancer de 10 s |
+| ↑ / ↓ | Chaîne précédente / suivante (direct) ou volume (films, séries) |
+| Page préc. / Page suiv. (ou P / N) | Chaîne ou épisode précédent / suivant |
+| F, F11 ou double-clic sur l'image | Plein écran |
+| M | Couper le son |
+| A | Changer le format de l'image |
+| Échap | Quitter le plein écran, puis revenir en arrière |
+
 ## Compiler soi-même
 
 Avec Android Studio (ou JDK 17 + SDK Android) :
@@ -61,6 +86,13 @@ Avec Android Studio (ou JDK 17 + SDK Android) :
 # APK : app/build/outputs/apk/release/app-release.apk
 ```
 
+Version Windows (sous Windows, JDK 17) : copiez `libvlc.dll`, `libvlccore.dll` et le dossier `plugins` de VLC 3 (64 bits) dans `desktop/resources/windows/vlc`, puis :
+
+```bash
+./gradlew -p desktop packageExe
+# Installateur : desktop/build/compose/binaries/main/exe/
+```
+
 ## Structure du code
 
 ```
@@ -68,6 +100,16 @@ app/src/main/java/com/applicationtv/iptv/
 ├── data/        API Xtream (player_api.php), listes M3U, playlists, réglages, favoris, reprise de lecture
 ├── player/      Lecteur plein écran (Media3 / ExoPlayer), Chromecast, lecteurs externes (VLC…) et file de lecture
 └── ui/          Écrans Compose : playlists, accueil, dossiers, contenu, fiches, paramètres, thèmes
+
+desktop/                       Version Windows (Compose Desktop + VLC via vlcj)
+├── src/main/kotlin/android/   Équivalents Windows des quelques classes Android utilisées par data/
+└── src/main/kotlin/com/applicationtv/iptv/desktop/
+    ├── player/                Lecteur VLC intégré à la fenêtre
+    └── ui/                    Écrans (mêmes menus que sur Android)
 ```
+
+La version Windows reprend tel quel le dossier `data/` de l'application Android (playlists, Xtream, M3U, favoris, reprise).
+
+VLC (LGPL/GPL) et vlcj (GPL) sont fournis avec la version Windows.
 
 La clé de signature `app/keystore/applicationtv.jks` sert uniquement à ce que chaque nouvelle version s'installe par-dessus la précédente sans perdre les réglages. Pour une diffusion publique (Play Store), utilisez une clé privée.
