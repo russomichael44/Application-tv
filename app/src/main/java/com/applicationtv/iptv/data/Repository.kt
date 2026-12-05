@@ -1,6 +1,10 @@
 package com.applicationtv.iptv.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
@@ -42,6 +46,13 @@ class Repository(private val settings: AppSettings, cacheDir: File) {
 
         @Volatile
         var account: AccountInfo? = null
+
+        fun clearContent() {
+            categories.clear()
+            streams.clear()
+            vod.clear()
+            series.clear()
+        }
     }
 
     @Volatile
@@ -170,6 +181,41 @@ class Repository(private val settings: AppSettings, cacheDir: File) {
     /** Programme TV en cours (Xtream uniquement). */
     suspend fun shortEpg(streamId: String): List<EpgEntry> =
         if (isM3u) emptyList() else io { xtream.shortEpg(credentials, streamId) }
+
+    /**
+     * Actualise la playlist active : télécharge à nouveau les dossiers (Xtream) ou la liste (M3U).
+     * Les anciennes listes ne sont remplacées qu'une fois les nouvelles reçues :
+     * en cas d'erreur, rien n'est perdu.
+     * Renvoie un résumé (ex. « 45 dossiers TV · 30 dossiers films · 20 dossiers séries »).
+     */
+    suspend fun refreshAll(): String {
+        if (settings.activePlaylist == null) return ""
+        val session = session()
+        if (isM3u) {
+            m3u.playlist(m3uUrl, forceDownload = true)
+            session.clearContent()
+            return m3uSummary().orEmpty()
+        }
+        val folders = coroutineScope {
+            ContentType.entries
+                .map { type -> async { type to io { xtream.categories(credentials, type) } } }
+                .awaitAll()
+                .toMap()
+        }
+        val account = try {
+            io { xtream.login(credentials) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null // les dossiers sont à jour : l'abonnement sera relu plus tard
+        }
+        session.clearContent()
+        session.categories.putAll(folders)
+        if (account != null) session.account = account
+        return "${folders[ContentType.LIVE]?.size ?: 0} dossiers TV · " +
+            "${folders[ContentType.MOVIE]?.size ?: 0} dossiers films · " +
+            "${folders[ContentType.SERIES]?.size ?: 0} dossiers séries"
+    }
 
     /** Vide le cache ; pour une liste M3U, elle sera téléchargée à nouveau. */
     fun clearCache(type: ContentType? = null) {

@@ -24,6 +24,7 @@ object AppColors {
     val Movies = listOf(Color(0xFF2F6BEA), Color(0xFF3B2FB5))
     val Series = listOf(Color(0xFF8B3FE0), Color(0xFF5B21B6))
     val Playlists = listOf(Color(0xFF0E9F6E), Color(0xFF0B6B57))
+    val Refresh = listOf(Color(0xFFF59E0B), Color(0xFFC2410C))
     val Settings = listOf(Color(0xFF4A5568), Color(0xFF2D3440))
 }
 

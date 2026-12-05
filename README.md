@@ -1,4 +1,4 @@
-# Application TV – lecteur IPTV
+# TVPro – lecteur IPTV
 
 Application Android (téléphone, tablette, **Android TV / Google TV / Fire TV**) pour regarder un abonnement IPTV au format Xtream Codes.
 
@@ -6,8 +6,9 @@ Application Android (téléphone, tablette, **Android TV / Google TV / Fire TV**
   - **Xtream Codes** : URL du serveur (pré-remplie avec `http://pro.ipcover.lol:8080/`), nom d'utilisateur et mot de passe. Donne en plus le guide TV, les résumés et les infos de l'abonnement.
   - **Lien M3U** : l'adresse d'une liste de lecture M3U/M3U8. Les chaînes, films et séries sont triés automatiquement par dossier (`group-title`), et les épisodes regroupés par série et saison. La liste est gardée 12 h sur l'appareil pour un démarrage rapide.
 - **Plusieurs playlists** : on peut enregistrer autant de playlists que l'on veut (Xtream Codes ou M3U), leur donner un nom, les modifier, les supprimer et passer de l'une à l'autre (« Mes playlists »). Chaque playlist garde ses propres favoris et son historique de lecture.
-- **Accueil** : TV en direct · Films · Séries · Mes playlists · Paramètres.
+- **Accueil** : TV en direct · Films · Séries · Mes playlists · Actualiser · Paramètres.
 - **Thèmes** : 8 fonds d'écran au choix (Bleu nuit, Noir intense, Océan, Violet, Forêt, Coucher de soleil, Rouge cinéma, Gris ardoise) et 3 tailles de texte. Listes de chaînes très lisibles : texte blanc en gras, grands logos, ligne sélectionnée colorée et encadrée.
+- **Bouton « Actualiser »** sur l'accueil : télécharge à nouveau les chaînes, films et séries de la playlist active (nouvelles chaînes, nouveaux films…). Les anciennes listes restent utilisables si le serveur ne répond pas.
 - **Tout est rangé par dossier** : en ouvrant « TV en direct », « Films » ou « Séries », on voit les dossiers (catégories) du fournisseur, puis leur contenu. Dossiers spéciaux « Favoris » et « Tout afficher ».
 - **Recherche** dans les dossiers et dans tout le contenu.
 - **Séries** : saisons, épisodes, reprise et épisode suivant automatique.
@@ -42,7 +43,7 @@ On y trouve aussi la playlist active (et l'accès à « Mes playlists »), les i
 
 L'APK est compilé automatiquement par GitHub Actions à chaque envoi de code et publié ici (lien direct, toujours à jour) :
 
-**https://github.com/russomichael44/Application-tv/releases/latest/download/ApplicationTV.apk**
+**https://github.com/russomichael44/Application-tv/releases/latest/download/TVPro.apk**
 
 Sur Fire TV / Android TV : installer l'application *Downloader* et saisir ce lien.
 

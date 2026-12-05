@@ -33,16 +33,19 @@ jobs:
           ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleRelease || { sleep 30; ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleRelease; }
 
       - name: Renommer l'APK
-        run: cp app/build/outputs/apk/release/app-release.apk ApplicationTV.apk
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk TVPro.apk
+          # Ancien nom conservé pour que les anciens liens fonctionnent toujours.
+          cp TVPro.apk ApplicationTV.apk
 
       - name: Publier l'APK (artefact)
         uses: actions/upload-artifact@v5
         with:
-          name: ApplicationTV-apk
-          path: ApplicationTV.apk
+          name: TVPro-apk
+          path: TVPro.apk
 
       # L'APK est publié dans « Releases » avec un lien de téléchargement direct, toujours à jour :
-      # https://github.com/<dépôt>/releases/latest/download/ApplicationTV.apk
+      # https://github.com/<dépôt>/releases/latest/download/TVPro.apk
       - name: Publier l'APK (lien direct)
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
@@ -50,8 +53,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release delete derniere-version --cleanup-tag --yes || true
-          gh release create derniere-version ApplicationTV.apk \
+          gh release create derniere-version TVPro.apk ApplicationTV.apk \
             --target "${{ github.sha }}" \
-            --title "Application TV – dernière version" \
+            --title "TVPro – dernière version" \
             --notes "APK compilé automatiquement (build ${{ github.run_number }}, commit ${{ github.sha }}, branche ${{ github.ref_name }})." \
             --latest

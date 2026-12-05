@@ -1,6 +1,12 @@
 package com.applicationtv.iptv.ui
 
 import android.content.res.Configuration
+import android.widget.Toast
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -32,15 +39,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,6 +58,8 @@ import com.applicationtv.iptv.IptvApplication
 import com.applicationtv.iptv.data.AccountInfo
 import com.applicationtv.iptv.data.ContentType
 import com.applicationtv.iptv.data.LoginMode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -57,6 +69,8 @@ private data class HomeTile(
     val label: String,
     val icon: ImageVector,
     val colors: List<Color>,
+    /** Nom plus court pour les petites tuiles (téléphone en portrait). */
+    val shortLabel: String = label,
 )
 
 private val mainTiles = listOf(
@@ -64,10 +78,11 @@ private val mainTiles = listOf(
     HomeTile(ContentType.MOVIE, "Films", Icons.Filled.Movie, AppColors.Movies),
     HomeTile(ContentType.SERIES, "Séries", Icons.Filled.VideoLibrary, AppColors.Series),
 )
-private val playlistsTile = HomeTile(null, "Mes playlists", Icons.Filled.Subscriptions, AppColors.Playlists)
+private val playlistsTile = HomeTile(null, "Mes playlists", Icons.Filled.Subscriptions, AppColors.Playlists, shortLabel = "Playlists")
+private val refreshTile = HomeTile(null, "Actualiser", Icons.Filled.Refresh, AppColors.Refresh)
 private val settingsTile = HomeTile(null, "Paramètres", Icons.Filled.Settings, AppColors.Settings)
 
-/** Accueil : TV en direct, Films, Séries, Playlists et Paramètres. */
+/** Accueil : TV en direct, Films, Séries, Playlists, Actualiser et Paramètres. */
 @Composable
 fun HomeScreen(onOpen: (ContentType) -> Unit, onPlaylists: () -> Unit, onSettings: () -> Unit) {
     val app = IptvApplication.instance
@@ -75,6 +90,29 @@ fun HomeScreen(onOpen: (ContentType) -> Unit, onPlaylists: () -> Unit, onSetting
     var account by remember { mutableStateOf(app.repository.account) }
     var lastTile by rememberSaveable { mutableStateOf(0) }
     val focus = remember { FocusRequester() }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var refreshing by remember { mutableStateOf(false) }
+
+    /** Télécharge à nouveau les chaînes, films et séries de la playlist active. */
+    fun refresh() {
+        if (refreshing) return
+        refreshing = true
+        scope.launch {
+            try {
+                val summary = app.repository.refreshAll()
+                account = app.repository.account
+                val message = "Listes actualisées" + if (summary.isNotEmpty()) " : $summary" else "."
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(context, "Actualisation impossible. " + e.toUserMessage(), Toast.LENGTH_LONG).show()
+            } finally {
+                refreshing = false
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         if (account == null) {
@@ -89,8 +127,10 @@ fun HomeScreen(onOpen: (ContentType) -> Unit, onPlaylists: () -> Unit, onSetting
 
     @Composable
     fun Tile(index: Int, tile: HomeTile, modifier: Modifier, horizontal: Boolean) {
+        val busy = tile === refreshTile && refreshing
         HomeTileCard(
-            tile = tile,
+            tile = if (busy) tile.copy(label = "Actualisation…", shortLabel = "En cours…") else tile,
+            busy = busy,
             modifier = modifier,
             horizontal = horizontal,
             focusRequester = if (index == lastTile) focus else null,
@@ -99,6 +139,7 @@ fun HomeScreen(onOpen: (ContentType) -> Unit, onPlaylists: () -> Unit, onSetting
                 when {
                     tile.type != null -> onOpen(tile.type)
                     tile === playlistsTile -> onPlaylists()
+                    tile === refreshTile -> refresh()
                     else -> onSettings()
                 }
             },
@@ -159,7 +200,8 @@ fun HomeScreen(onOpen: (ContentType) -> Unit, onPlaylists: () -> Unit, onSetting
                 horizontalArrangement = Arrangement.spacedBy(gap),
             ) {
                 Tile(3, playlistsTile, Modifier.weight(1f).fillMaxHeight(), horizontal = true)
-                Tile(4, settingsTile, Modifier.weight(1f).fillMaxHeight(), horizontal = true)
+                Tile(4, refreshTile, Modifier.weight(1f).fillMaxHeight(), horizontal = true)
+                Tile(5, settingsTile, Modifier.weight(1f).fillMaxHeight(), horizontal = true)
             }
 
             if (isTv && !compact) {
@@ -186,7 +228,7 @@ private fun HomeHeader(playlistName: String?, subtitle: String, compact: Boolean
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Application TV",
+                    "TVPro",
                     style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -228,6 +270,7 @@ private fun HomeTileCard(
     tile: HomeTile,
     modifier: Modifier,
     horizontal: Boolean,
+    busy: Boolean = false,
     focusRequester: FocusRequester?,
     onClick: () -> Unit,
 ) {
@@ -245,22 +288,40 @@ private fun HomeTileCard(
             contentAlignment = Alignment.Center,
         ) {
             // Icône au-dessus du texte s'il y a la place, sinon à côté.
-            val stacked = !horizontal && maxHeight >= 120.dp
-            val stackedIcon = if (maxHeight >= 170.dp) 56.dp else 44.dp
+            // Tuile étroite (téléphone en portrait) : icône au-dessus et nom court.
+            val narrow = maxWidth < 170.dp
+            val stacked = narrow || (!horizontal && maxHeight >= 120.dp)
+            val stackedIcon = when {
+                narrow -> if (maxHeight >= 96.dp) 36.dp else 26.dp
+                maxHeight >= 170.dp -> 56.dp
+                else -> 44.dp
+            }
             val rowIcon = if (maxHeight >= 64.dp) 40.dp else 28.dp
+            val label = if (narrow) tile.shortLabel else tile.label
+            val labelStyle = when {
+                narrow -> MaterialTheme.typography.titleSmall
+                maxWidth < 260.dp -> MaterialTheme.typography.titleMedium
+                else -> MaterialTheme.typography.titleLarge
+            }
+            val rotation = if (busy) {
+                val spin = rememberInfiniteTransition(label = "busy")
+                spin.animateFloat(0f, 360f, infiniteRepeatable(tween(1000, easing = LinearEasing)), label = "rotation").value
+            } else {
+                0f
+            }
             if (stacked) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
                         tile.icon,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(stackedIcon),
+                        modifier = Modifier.size(stackedIcon).rotate(rotation),
                     )
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(if (narrow) 6.dp else 10.dp))
                     Text(
-                        tile.label,
+                        label,
                         color = Color.White,
-                        style = MaterialTheme.typography.titleLarge,
+                        style = labelStyle,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -278,13 +339,13 @@ private fun HomeTileCard(
                         tile.icon,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(rowIcon),
+                        modifier = Modifier.size(rowIcon).rotate(rotation),
                     )
                     Spacer(Modifier.width(14.dp))
                     Text(
-                        tile.label,
+                        label,
                         color = Color.White,
-                        style = MaterialTheme.typography.titleLarge,
+                        style = labelStyle,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

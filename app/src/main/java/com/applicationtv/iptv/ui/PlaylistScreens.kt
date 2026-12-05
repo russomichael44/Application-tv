@@ -379,7 +379,7 @@ fun PlaylistEditScreen(
                         modifier = Modifier.size(64.dp),
                     )
                     Text(
-                        "Application TV",
+                        "TVPro",
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
                     )
