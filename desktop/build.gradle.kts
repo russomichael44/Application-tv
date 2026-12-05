@@ -23,7 +23,17 @@ kotlin {
 // Le code commun avec l'application Android (playlists, Xtream, M3U, favoris…)
 // est repris tel quel ; les quelques classes Android qu'il utilise sont
 // remplacées par des équivalents dans src/main/kotlin/android.
-kotlin.sourceSets.getByName("main").kotlin.srcDir("../app/src/main/java/com/applicationtv/iptv/data")
+kotlin.sourceSets.getByName("main").kotlin.apply {
+    srcDir("../app/src/main/java/com/applicationtv/iptv/data")
+    // Saisie des identifiants depuis le téléphone (QR code) : même serveur que sur Android.
+    srcDir("../app/src/main/java/com/applicationtv/iptv/remote")
+    exclude("**/LocalNetwork.kt") // version Android ; voir desktop/remote/DesktopNetwork.kt
+}
+
+// Page de saisie ouverte sur le téléphone (la même que sur Android).
+tasks.named<ProcessResources>("processResources") {
+    from("../app/src/main/assets") { include("saisie_telephone.html") }
+}
 
 dependencies {
     implementation(compose.desktop.currentOs)
@@ -33,6 +43,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.code.gson:gson:2.10.1")
     implementation("org.json:json:20240303")
+    // QR code de saisie depuis le téléphone.
+    implementation("com.google.zxing:core:3.5.3")
     // Lecture vidéo avec VLC (fourni avec l'installateur).
     implementation("uk.co.caprica:vlcj:4.8.2")
 

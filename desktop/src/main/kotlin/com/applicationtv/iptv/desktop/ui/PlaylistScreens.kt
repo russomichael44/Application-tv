@@ -3,6 +3,7 @@ package com.applicationtv.iptv.desktop.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -70,7 +72,10 @@ import com.applicationtv.iptv.data.LoginMode
 import com.applicationtv.iptv.data.Playlist
 import com.applicationtv.iptv.data.StreamUrls
 import com.applicationtv.iptv.desktop.Desktop
+import com.applicationtv.iptv.remote.RemoteCredentials
+import com.applicationtv.iptv.remote.RemoteReply
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -239,6 +244,9 @@ fun PlaylistEditScreen(playlistId: String?, onSaved: () -> Unit, onBack: (() -> 
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var canSaveAnyway by remember { mutableStateOf(false) }
+    // QR code pour saisir les identifiants depuis le téléphone (affiché d'office).
+    var showPhoneEntry by rememberSaveable { mutableStateOf(true) }
+    var phoneNotice by remember { mutableStateOf<String?>(null) }
 
     fun buildPlaylist(): Playlist? {
         val id = existing?.id ?: newId
@@ -282,6 +290,15 @@ fun PlaylistEditScreen(playlistId: String?, onSaved: () -> Unit, onBack: (() -> 
         onSaved()
     }
 
+    /** Vérifie la connexion : compte Xtream, ou téléchargement de la liste M3U. */
+    suspend fun verify(playlist: Playlist): AccountInfo? = when (playlist.mode) {
+        LoginMode.XTREAM -> Desktop.repository.checkXtream(playlist.server, playlist.username, playlist.password)
+        LoginMode.M3U -> {
+            Desktop.repository.checkM3u(playlist.m3uUrl)
+            null
+        }
+    }
+
     fun submit(check: Boolean = true) {
         if (loading) return
         error = null
@@ -294,14 +311,7 @@ fun PlaylistEditScreen(playlistId: String?, onSaved: () -> Unit, onBack: (() -> 
         loading = true
         scope.launch {
             try {
-                val account = when (playlist.mode) {
-                    LoginMode.XTREAM -> Desktop.repository.checkXtream(playlist.server, playlist.username, playlist.password)
-                    LoginMode.M3U -> {
-                        Desktop.repository.checkM3u(playlist.m3uUrl)
-                        null
-                    }
-                }
-                save(playlist, account)
+                save(playlist, verify(playlist))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -313,137 +323,204 @@ fun PlaylistEditScreen(playlistId: String?, onSaved: () -> Unit, onBack: (() -> 
         }
     }
 
+    /** Identifiants reçus du téléphone : ils s'écrivent dans le formulaire, puis connexion. */
+    suspend fun receiveFromPhone(received: RemoteCredentials): RemoteReply {
+        if (loading) {
+            return RemoteReply(false, "Le PC est déjà en train de se connecter. Patientez quelques secondes puis réessayez.")
+        }
+        mode = received.mode
+        if (received.name.isNotEmpty()) name = received.name
+        when (received.mode) {
+            LoginMode.XTREAM -> {
+                if (received.server.isNotEmpty()) server = received.server
+                username = received.username
+                password = received.password
+            }
+            LoginMode.M3U -> m3uUrl = received.m3uUrl
+        }
+        phoneNotice = "Identifiants reçus du téléphone"
+        error = null
+        canSaveAnyway = false
+        val playlist = buildPlaylist() ?: return RemoteReply(false, error ?: "Identifiants incomplets.")
+        loading = true
+        return try {
+            save(playlist, verify(playlist))
+            RemoteReply(true, "C'est fait ! La playlist « ${playlist.name} » est enregistrée et ouverte sur le PC.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val message = e.toUserMessage()
+            error = message
+            canSaveAnyway = true
+            RemoteReply(false, "$message Corrigez puis renvoyez.")
+        } finally {
+            loading = false
+        }
+    }
+
+    val phoneEntry = rememberPhoneEntry(
+        enabled = showPhoneEntry,
+        defaults = { server to mode },
+        onReceived = { received -> scope.async { receiveFromPhone(received) } },
+    )
+
     Column(Modifier.fillMaxSize()) {
         if (onBack != null) {
             ScreenHeader(title = if (existing != null) "Modifier la playlist" else "Nouvelle playlist", onBack = onBack)
         }
-        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 600.dp)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 32.dp, vertical = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                if (firstPlaylist) {
-                    Icon(Icons.Filled.LiveTv, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(64.dp))
-                    Text("TVPro", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                    Text(
-                        "Ajoutez votre première playlist. Vous pourrez en ajouter d'autres ensuite.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = AppColors.TextSecondary,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Nom de la playlist (facultatif)") },
-                    placeholder = { Text("Ex. : Salon, Abonnement 2, Sport…") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ModeTab("Xtream Codes", Icons.Filled.Dns, mode == LoginMode.XTREAM, Modifier.weight(1f)) {
-                        mode = LoginMode.XTREAM
-                        error = null
-                    }
-                    ModeTab("Lien M3U", Icons.Filled.Link, mode == LoginMode.M3U, Modifier.weight(1f)) {
-                        mode = LoginMode.M3U
-                        error = null
-                    }
-                }
-
-                when (mode) {
-                    LoginMode.XTREAM -> {
-                        OutlinedTextField(
-                            value = server,
-                            onValueChange = { server = it },
-                            label = { Text("URL du serveur") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = username,
-                            onValueChange = { username = it },
-                            label = { Text("Nom d'utilisateur") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = { password = it },
-                            label = { Text("Mot de passe") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                            trailingIcon = {
-                                IconButton(onClick = { showPassword = !showPassword }) {
-                                    Icon(
-                                        if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                        contentDescription = if (showPassword) "Masquer" else "Afficher",
-                                    )
-                                }
-                            },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { submit() }),
-                        )
-                        if (StreamUrls.base(server) != StreamUrls.base(AppSettings.DEFAULT_SERVER)) {
-                            TextButton(onClick = { server = AppSettings.DEFAULT_SERVER }) { Text("Remettre l'URL par défaut") }
-                        }
-                    }
-                    LoginMode.M3U -> {
-                        OutlinedTextField(
-                            value = m3uUrl,
-                            onValueChange = { m3uUrl = it },
-                            label = { Text("Lien M3U") },
-                            placeholder = { Text("http://…/get.php?username=…&password=…&type=m3u_plus") },
-                            maxLines = 4,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
+            // Fenêtre large : QR code à droite du formulaire ; sinon au-dessus.
+            val sideBySide = showPhoneEntry && maxWidth >= 900.dp
+            Row {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = if (sideBySide) 560.dp else 600.dp)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 32.dp, vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    if (firstPlaylist) {
+                        Icon(Icons.Filled.LiveTv, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(64.dp))
+                        Text("TVPro", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                         Text(
-                            "Les chaînes, films et séries de la liste sont rangés automatiquement par dossier.",
-                            style = MaterialTheme.typography.bodyMedium,
+                            "Ajoutez votre première playlist. Vous pourrez en ajouter d'autres ensuite.",
+                            style = MaterialTheme.typography.bodyLarge,
                             color = AppColors.TextSecondary,
                             textAlign = TextAlign.Center,
                         )
-                        xtreamFromM3u(m3uUrl)?.let { (detectedServer, detectedUser, detectedPass) ->
-                            TextButton(onClick = {
-                                server = detectedServer
-                                username = detectedUser
-                                password = detectedPass
-                                mode = LoginMode.XTREAM
-                                error = null
-                            }) {
-                                Text(
-                                    "Ce lien vient d'un serveur Xtream : utiliser plutôt le mode Xtream Codes (guide TV, résumés des films)",
-                                    textAlign = TextAlign.Center,
-                                )
+                    }
+
+                    if (showPhoneEntry && !sideBySide) {
+                        PhoneEntryPanel(phoneEntry, phoneNotice, Modifier.fillMaxWidth(), onHide = { showPhoneEntry = false })
+                    }
+
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Nom de la playlist (facultatif)") },
+                        placeholder = { Text("Ex. : Salon, Abonnement 2, Sport…") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ModeTab("Xtream Codes", Icons.Filled.Dns, mode == LoginMode.XTREAM, Modifier.weight(1f)) {
+                            mode = LoginMode.XTREAM
+                            error = null
+                        }
+                        ModeTab("Lien M3U", Icons.Filled.Link, mode == LoginMode.M3U, Modifier.weight(1f)) {
+                            mode = LoginMode.M3U
+                            error = null
+                        }
+                    }
+
+                    when (mode) {
+                        LoginMode.XTREAM -> {
+                            OutlinedTextField(
+                                value = server,
+                                onValueChange = { server = it },
+                                label = { Text("URL du serveur") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = username,
+                                onValueChange = { username = it },
+                                label = { Text("Nom d'utilisateur") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = password,
+                                onValueChange = { password = it },
+                                label = { Text("Mot de passe") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { showPassword = !showPassword }) {
+                                        Icon(
+                                            if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                            contentDescription = if (showPassword) "Masquer" else "Afficher",
+                                        )
+                                    }
+                                },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { submit() }),
+                            )
+                            if (StreamUrls.base(server) != StreamUrls.base(AppSettings.DEFAULT_SERVER)) {
+                                TextButton(onClick = { server = AppSettings.DEFAULT_SERVER }) { Text("Remettre l'URL par défaut") }
+                            }
+                        }
+                        LoginMode.M3U -> {
+                            OutlinedTextField(
+                                value = m3uUrl,
+                                onValueChange = { m3uUrl = it },
+                                label = { Text("Lien M3U") },
+                                placeholder = { Text("http://…/get.php?username=…&password=…&type=m3u_plus") },
+                                maxLines = 4,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text(
+                                "Les chaînes, films et séries de la liste sont rangés automatiquement par dossier.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = AppColors.TextSecondary,
+                                textAlign = TextAlign.Center,
+                            )
+                            xtreamFromM3u(m3uUrl)?.let { (detectedServer, detectedUser, detectedPass) ->
+                                TextButton(onClick = {
+                                    server = detectedServer
+                                    username = detectedUser
+                                    password = detectedPass
+                                    mode = LoginMode.XTREAM
+                                    error = null
+                                }) {
+                                    Text(
+                                        "Ce lien vient d'un serveur Xtream : utiliser plutôt le mode Xtream Codes (guide TV, résumés des films)",
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
                             }
                         }
                     }
+
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
+
+                    if (loading) {
+                        Row(
+                            modifier = Modifier.height(52.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                            Text(if (mode == LoginMode.M3U) "Téléchargement de la liste…" else "Connexion en cours…")
+                        }
+                    } else {
+                        ActionButton("Enregistrer et ouvrir", Icons.Filled.Check, { submit() }, Modifier.fillMaxWidth())
+                        if (canSaveAnyway) {
+                            TextButton(onClick = { submit(check = false) }) { Text("Enregistrer quand même (sans vérifier)") }
+                        }
+                    }
+                    if (!showPhoneEntry) {
+                        TextButton(onClick = { showPhoneEntry = true }) {
+                            Icon(Icons.Filled.QrCode2, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Saisir les identifiants avec un téléphone (QR code)")
+                        }
+                    }
                 }
-
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
-
-                if (loading) {
-                    Row(
-                        modifier = Modifier.height(52.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                        Text(if (mode == LoginMode.M3U) "Téléchargement de la liste…" else "Connexion en cours…")
-                    }
-                } else {
-                    ActionButton("Enregistrer et ouvrir", Icons.Filled.Check, { submit() }, Modifier.fillMaxWidth())
-                    if (canSaveAnyway) {
-                        TextButton(onClick = { submit(check = false) }) { Text("Enregistrer quand même (sans vérifier)") }
-                    }
+                if (sideBySide) {
+                    PhoneEntryPanel(
+                        phoneEntry,
+                        phoneNotice,
+                        Modifier
+                            .padding(top = 20.dp, end = 24.dp, bottom = 20.dp)
+                            .width(330.dp)
+                            .verticalScroll(rememberScrollState()),
+                        onHide = { showPhoneEntry = false },
+                    )
                 }
             }
         }

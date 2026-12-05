@@ -40,7 +40,11 @@ class RemoteLoginServer(
     /** Identifiants reçus : la TV se connecte et renvoie le résultat. */
     private val onReceived: (RemoteCredentials) -> Deferred<RemoteReply>,
     val token: String = newToken(),
+    /** Appareil qui affiche le QR code, dans les messages du téléphone (« la TV », « le PC »). */
+    private val screen: String = "la TV",
 ) {
+
+    private val screenCapitalized = screen.replaceFirstChar { it.uppercase() }
 
     @Volatile
     private var socket: ServerSocket? = null
@@ -118,15 +122,15 @@ class RemoteLoginServer(
                 val reply = wait(credentials)
                 response(200, "application/json; charset=utf-8", reply.toJson())
             }
-            else -> response(404, "text/html; charset=utf-8", EXPIRED_PAGE)
+            else -> response(404, "text/html; charset=utf-8", expiredPage(screen))
         }
     }
 
     private fun wait(credentials: RemoteCredentials): RemoteReply = try {
         runBlocking { withTimeoutOrNull(REPLY_TIMEOUT_MS) { onReceived(credentials).await() } }
-            ?: RemoteReply(false, "La TV met trop de temps à répondre. Vérifiez l'écran de la TV.")
+            ?: RemoteReply(false, "$screenCapitalized met trop de temps à répondre. Vérifiez ce qui s'affiche sur $screen.")
     } catch (e: Exception) {
-        RemoteReply(false, "L'écran de saisie a été fermé sur la TV. Rouvrez-le et scannez à nouveau le QR code.")
+        RemoteReply(false, "L'écran de saisie a été fermé sur $screen. Rouvrez-le et scannez à nouveau le QR code.")
     }
 
     private class Request(val method: String, val path: String, val body: String)
@@ -139,10 +143,10 @@ class RemoteLoginServer(
         private const val REPLY_TIMEOUT_MS = 150_000L
         private const val TOKEN_CHARS = "abcdefghjkmnpqrstuvwxyz23456789"
 
-        private const val EXPIRED_PAGE = "<!DOCTYPE html><html lang=\"fr\"><head><meta charset=\"utf-8\">" +
+        private fun expiredPage(screen: String) = "<!DOCTYPE html><html lang=\"fr\"><head><meta charset=\"utf-8\">" +
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>TVPro</title></head>" +
             "<body style=\"font-family:sans-serif;background:#0b1220;color:#fff;padding:24px\">" +
-            "<h1>Lien expiré</h1><p>Scannez à nouveau le QR code affiché sur la TV.</p></body></html>"
+            "<h1>Lien expiré</h1><p>Scannez à nouveau le QR code affiché sur ${htmlEscape(screen)}.</p></body></html>"
 
         fun newToken(): String {
             val random = SecureRandom()
