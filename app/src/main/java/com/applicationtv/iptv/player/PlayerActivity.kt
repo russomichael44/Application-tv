@@ -5,6 +5,7 @@ import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
+import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -228,6 +229,7 @@ class PlayerActivity : ComponentActivity() {
             cast?.let { support ->
                 iconButton(R.drawable.ic_cast, "Diffuser sur un Chromecast") { support.showDevicePicker() }
             },
+            iconButton(R.drawable.ic_open_external, "Ouvrir avec un autre lecteur (VLC…)") { openInExternalPlayer() },
             iconButton(R.drawable.ic_lock, "Verrouiller l'écran") { lock() },
             format,
         )
@@ -282,6 +284,21 @@ class PlayerActivity : ComponentActivity() {
         isClickable = true
         background = pillBackground()
         setOnClickListener { onClick() }
+    }
+
+    /** Continue la vidéo dans le lecteur externe choisi (VLC…), là où elle en est. */
+    private fun openInExternalPlayer() {
+        val preferred = ExternalPlayers.chosenPackage(this, app.settings.preferences.externalPlayer)
+        if (preferred == null && ExternalPlayers.installed(this).isEmpty()) {
+            showInfo("Aucun lecteur externe installé.\nInstallez VLC depuis Paramètres → Lecteur vidéo.", 5_000)
+            return
+        }
+        if (castActive) cast?.stop()
+        saveProgress()
+        exoPlayer?.stop()
+        PlayerQueue.startFromBeginning = false
+        startActivity(Intent(this, ExternalPlayerActivity::class.java))
+        finish()
     }
 
     // ------------------------------------------------------------------ Verrouillage de l'écran

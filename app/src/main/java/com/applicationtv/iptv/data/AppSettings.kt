@@ -17,6 +17,20 @@ enum class PlayerChoice(val label: String) {
     EXTERNAL("Lecteur externe (VLC, MX Player…)"),
 }
 
+/** Contenus lus avec le lecteur externe (les autres restent dans le lecteur intégré). */
+enum class ExternalScope(val label: String) {
+    ALL("Tout : direct, films et séries"),
+    VOD("Films et séries seulement"),
+    LIVE("Chaînes en direct seulement"),
+    ;
+
+    fun includes(isLive: Boolean): Boolean = when (this) {
+        ALL -> true
+        VOD -> !isLive
+        LIVE -> isLive
+    }
+}
+
 enum class LiveFormat(val label: String) {
     TS("MPEG-TS (.ts) – recommandé"),
     HLS("HLS (.m3u8)"),
@@ -75,6 +89,9 @@ enum class ItemSort(val label: String) {
 /** Tous les réglages modifiables depuis l'écran « Paramètres ». */
 data class Preferences(
     val player: PlayerChoice = PlayerChoice.INTERNAL,
+    /** Application du lecteur externe (ex. « org.videolan.vlc ») ; null : choisir à chaque lecture. */
+    val externalPlayer: String? = null,
+    val externalScope: ExternalScope = ExternalScope.ALL,
     val liveFormat: LiveFormat = LiveFormat.TS,
     val buffer: BufferSize = BufferSize.NORMAL,
     val aspect: AspectMode = AspectMode.FIT,
@@ -243,6 +260,8 @@ class AppSettings(context: Context) {
         set(p) {
             prefs.edit()
                 .putString("player", p.player.name)
+                .putString("external_player", p.externalPlayer)
+                .putString("external_scope", p.externalScope.name)
                 .putString("live_format", p.liveFormat.name)
                 .putString("buffer", p.buffer.name)
                 .putString("aspect", p.aspect.name)
@@ -263,6 +282,8 @@ class AppSettings(context: Context) {
         val d = Preferences()
         return Preferences(
             player = enumPref("player", d.player),
+            externalPlayer = prefs.getString("external_player", null)?.takeIf { it.isNotBlank() },
+            externalScope = enumPref("external_scope", d.externalScope),
             liveFormat = enumPref("live_format", d.liveFormat),
             buffer = enumPref("buffer", d.buffer),
             aspect = enumPref("aspect", d.aspect),

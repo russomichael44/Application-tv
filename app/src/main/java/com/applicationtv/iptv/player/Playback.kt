@@ -1,10 +1,7 @@
 package com.applicationtv.iptv.player
 
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
 import com.applicationtv.iptv.IptvApplication
 import com.applicationtv.iptv.data.Credentials
 import com.applicationtv.iptv.data.Episode
@@ -82,31 +79,17 @@ object Playback {
 
     fun episodeCode(episode: Episode) = "S${episode.season} É${episode.number}"
 
-    /** Lance la lecture avec le lecteur choisi dans les paramètres. */
+    /** Lance la lecture avec le lecteur choisi dans les paramètres (intégré, VLC…). */
     fun start(context: Context, items: List<PlayItem>, index: Int, fromBeginning: Boolean = false) {
         if (items.isEmpty()) return
         val safeIndex = index.coerceIn(0, items.lastIndex)
-
-        if (app.settings.preferences.player == PlayerChoice.EXTERNAL) {
-            val item = items[safeIndex]
-            val intent = Intent(Intent.ACTION_VIEW)
-                .setDataAndType(Uri.parse(item.url), "video/*")
-                .putExtra("title", item.title)
-            try {
-                context.startActivity(intent)
-                return
-            } catch (e: ActivityNotFoundException) {
-                Toast.makeText(
-                    context,
-                    "Aucun lecteur externe installé : lecture avec le lecteur intégré.",
-                    Toast.LENGTH_LONG,
-                ).show()
-            }
-        }
-
         PlayerQueue.items = items
         PlayerQueue.index = safeIndex
         PlayerQueue.startFromBeginning = fromBeginning
-        context.startActivity(Intent(context, PlayerActivity::class.java))
+
+        val prefs = app.settings.preferences
+        val external = prefs.player == PlayerChoice.EXTERNAL && prefs.externalScope.includes(items[safeIndex].isLive)
+        val screen = if (external) ExternalPlayerActivity::class.java else PlayerActivity::class.java
+        context.startActivity(Intent(context, screen))
     }
 }

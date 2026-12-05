@@ -15,6 +15,7 @@ Application Android (téléphone, tablette, **Android TV / Google TV / Fire TV**
 - **Téléphone en paysage** : l'application passe en plein écran et l'accueil s'adapte à la hauteur de l'écran ; pendant la lecture, la vidéo occupe tout l'écran (encoche comprise). Écarter deux doigts sur la vidéo la fait remplir l'écran (Zoom), les rapprocher revient au format d'origine.
 - **Cadenas** : pendant la lecture, le bouton cadenas (barre des commandes) verrouille l'écran ; les appuis sont ignorés. Toucher l'écran fait apparaître « Déverrouiller ».
 - **Chromecast** (téléphones et tablettes) : bouton Chromecast dans la barre des commandes, choix de l'appareil sur le même Wi-Fi, puis lecture sur la TV avec pause, chaîne/épisode précédent ou suivant, avance/retour, volume et arrêt de la diffusion. Les chaînes en direct sont envoyées au format HLS (.m3u8). Le Chromecast ne lit pas tous les formats (ex. certains MKV ou serveurs incompatibles).
+- **Lecteur externe (VLC…)** : dans Paramètres → Lecture → Lecteur vidéo, choisissez VLC (ou MX Player, Just Player, tout lecteur installé), « Demander à chaque fois », ou installez VLC directement depuis la boutique. Les vidéos s'ouvrent alors dans ce lecteur ; la position de reprise est mémorisée au retour et l'épisode suivant s'enchaîne. On peut le limiter aux films et séries ou au direct. Pendant la lecture, le bouton « Ouvrir dans un autre lecteur » envoie aussi la vidéo en cours vers le lecteur externe.
 - **Utilisable à la télécommande** : en direct, ▲/▼ ou CH+/CH− pour zapper ; en film, ◀/▶ pour reculer/avancer de 10 s ; OK pour afficher les commandes (pistes audio, sous-titres, format de l'image) ; MENU pour changer le format de l'image.
 
 ## Paramètres
@@ -23,7 +24,8 @@ Application Android (téléphone, tablette, **Android TV / Google TV / Fire TV**
 | --- | --- |
 | Thème du fond d'écran | 8 thèmes de couleurs |
 | Taille du texte | Normale / Grande / Très grande |
-| Lecteur vidéo | Intégré (ExoPlayer) ou externe (VLC, MX Player…) |
+| Lecteur vidéo | Intégré (ExoPlayer) ou externe : VLC, MX Player, Just Player, tout lecteur installé, ou choix à chaque lecture ; boutons pour installer VLC |
+| Utiliser le lecteur externe pour | Tout / Films et séries seulement / Chaînes en direct seulement |
 | Format des chaînes en direct | MPEG-TS (.ts) ou HLS (.m3u8) |
 | Mémoire tampon | Faible / Normale / Élevée |
 | Format de l'image | Original / Étirer / Zoomer / 16:9 / 4:3 (aussi modifiable pendant la lecture : bouton « Format » ou touche MENU) |
@@ -62,7 +64,7 @@ Avec Android Studio (ou JDK 17 + SDK Android) :
 ```
 app/src/main/java/com/applicationtv/iptv/
 ├── data/        API Xtream (player_api.php), listes M3U, playlists, réglages, favoris, reprise de lecture
-├── player/      Lecteur plein écran (Media3 / ExoPlayer) et file de lecture
+├── player/      Lecteur plein écran (Media3 / ExoPlayer), Chromecast, lecteurs externes (VLC…) et file de lecture
 └── ui/          Écrans Compose : playlists, accueil, dossiers, contenu, fiches, paramètres, thèmes
 ```
 

@@ -1,6 +1,8 @@
 package com.applicationtv.iptv.ui
 
+import android.content.Context
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -20,11 +22,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Dns
@@ -46,6 +50,7 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -63,16 +68,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
 import com.applicationtv.iptv.BuildConfig
 import com.applicationtv.iptv.IptvApplication
 import com.applicationtv.iptv.data.AspectMode
 import com.applicationtv.iptv.data.AudioLanguage
 import com.applicationtv.iptv.data.BackgroundTheme
 import com.applicationtv.iptv.data.BufferSize
+import com.applicationtv.iptv.data.ExternalScope
 import com.applicationtv.iptv.data.FolderSort
 import com.applicationtv.iptv.data.ItemSort
 import com.applicationtv.iptv.data.LiveFormat
@@ -80,6 +88,7 @@ import com.applicationtv.iptv.data.LoginMode
 import com.applicationtv.iptv.data.PlayerChoice
 import com.applicationtv.iptv.data.Preferences
 import com.applicationtv.iptv.data.TextSize
+import com.applicationtv.iptv.player.ExternalPlayers
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -102,6 +111,7 @@ fun SettingsScreen(onBack: () -> Unit, onPlaylists: () -> Unit, onEditPlaylist: 
     var account by remember { mutableStateOf(app.repository.account) }
     var choice by remember { mutableStateOf<ChoiceDialog?>(null) }
     var chooseTheme by remember { mutableStateOf(false) }
+    var choosePlayer by remember { mutableStateOf(false) }
     val firstFocus = remember { FocusRequester() }
 
     fun update(new: Preferences) {
@@ -216,8 +226,17 @@ fun SettingsScreen(onBack: () -> Unit, onPlaylists: () -> Unit, onEditPlaylist: 
             // ------------------------------------------------------- Lecture
             item { SectionTitle("Lecture") }
             item {
-                SettingRow(Icons.Filled.OndemandVideo, "Lecteur vidéo", prefs.player.label) {
-                    choose("Lecteur vidéo", PlayerChoice.entries.toTypedArray(), prefs.player, { it.label }) { prefs.copy(player = it) }
+                SettingRow(Icons.Filled.OndemandVideo, "Lecteur vidéo", playerSummary(context, prefs) + " – changer ou ajouter VLC") {
+                    choosePlayer = true
+                }
+            }
+            if (prefs.player == PlayerChoice.EXTERNAL) {
+                item {
+                    SettingRow(Icons.Filled.Tune, "Utiliser le lecteur externe pour", prefs.externalScope.label) {
+                        choose("Utiliser le lecteur externe pour", ExternalScope.entries.toTypedArray(), prefs.externalScope, { it.label }) {
+                            prefs.copy(externalScope = it)
+                        }
+                    }
                 }
             }
             item {
@@ -336,6 +355,176 @@ fun SettingsScreen(onBack: () -> Unit, onPlaylists: () -> Unit, onEditPlaylist: 
             onSelect = { update(prefs.copy(theme = it)) },
             onDismiss = { chooseTheme = false },
         )
+    }
+
+    if (choosePlayer) {
+        PlayerDialog(
+            prefs = prefs,
+            onSelect = { player, packageName -> update(prefs.copy(player = player, externalPlayer = packageName)) },
+            onDismiss = { choosePlayer = false },
+        )
+    }
+}
+
+/** Résumé du lecteur choisi, affiché sous « Lecteur vidéo ». */
+private fun playerSummary(context: Context, prefs: Preferences): String {
+    val packageName = prefs.externalPlayer
+    return when {
+        prefs.player == PlayerChoice.INTERNAL -> "Lecteur intégré"
+        packageName == null -> "Lecteur externe, choisi à chaque lecture"
+        else -> ExternalPlayers.appLabel(context, packageName) ?: "Lecteur externe non installé (choix à chaque lecture)"
+    }
+}
+
+/**
+ * Choix du lecteur : lecteur intégré, lecteurs vidéo installés (VLC, MX Player…)
+ * ou installation d'un lecteur depuis la boutique d'applications.
+ */
+@Composable
+private fun PlayerDialog(
+    prefs: Preferences,
+    onSelect: (PlayerChoice, String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val installed = remember {
+        ExternalPlayers.installed(context, withIcons = true).map { player ->
+            player to player.icon?.let { runCatching { it.toBitmap(96, 96).asImageBitmap() }.getOrNull() }
+        }
+    }
+    val toInstall = remember {
+        ExternalPlayers.suggested.filter { (packageName, _) ->
+            val alreadyThere = ExternalPlayers.isInstalled(context, packageName) ||
+                (packageName == ExternalPlayers.MX_PLAYER && ExternalPlayers.isInstalled(context, ExternalPlayers.MX_PLAYER_PRO))
+            !alreadyThere
+        }
+    }
+    val chosen = ExternalPlayers.chosenPackage(context, prefs.externalPlayer)
+    val external = prefs.player == PlayerChoice.EXTERNAL
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Lecteur vidéo") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(Unit) { focus.requestFocusSafely() }
+
+                PlayerOption(
+                    title = "Lecteur intégré",
+                    subtitle = "Zapping, guide TV, Chromecast, verrouillage",
+                    selected = !external,
+                    focusRequester = if (!external) focus else null,
+                    leading = { Icon(Icons.Filled.OndemandVideo, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                ) {
+                    onSelect(PlayerChoice.INTERNAL, prefs.externalPlayer)
+                    onDismiss()
+                }
+
+                installed.forEach { (player, icon) ->
+                    val selected = external && chosen == player.packageName
+                    PlayerOption(
+                        title = player.label,
+                        subtitle = if (player.packageName == ExternalPlayers.VLC) "Lit presque tous les formats" else "Lecteur installé",
+                        selected = selected,
+                        focusRequester = if (selected) focus else null,
+                        leading = {
+                            if (icon != null) {
+                                Image(icon, contentDescription = null, modifier = Modifier.size(32.dp))
+                            } else {
+                                Icon(Icons.Filled.Apps, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            }
+                        },
+                    ) {
+                        onSelect(PlayerChoice.EXTERNAL, player.packageName)
+                        onDismiss()
+                    }
+                }
+
+                if (installed.isNotEmpty()) {
+                    val selected = external && chosen == null
+                    PlayerOption(
+                        title = "Demander à chaque fois",
+                        subtitle = "Choisir l'application au moment de lire",
+                        selected = selected,
+                        focusRequester = if (selected) focus else null,
+                        leading = { Icon(Icons.Filled.Apps, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                    ) {
+                        onSelect(PlayerChoice.EXTERNAL, null)
+                        onDismiss()
+                    }
+                }
+
+                if (toInstall.isNotEmpty()) {
+                    SectionTitle("Ajouter un lecteur")
+                    toInstall.forEach { (packageName, name) ->
+                        PlayerOption(
+                            title = "Installer $name",
+                            subtitle = "Ouvre la boutique d'applications, puis revenez le choisir ici",
+                            selected = null,
+                            focusRequester = null,
+                            leading = { Icon(Icons.Filled.Download, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                        ) {
+                            ExternalPlayers.openStore(context, packageName)
+                            onDismiss()
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Fermer") }
+        },
+    )
+}
+
+/** Ligne du choix de lecteur ([selected] null : pas de bouton radio). */
+@Composable
+private fun PlayerOption(
+    title: String,
+    subtitle: String,
+    selected: Boolean?,
+    focusRequester: FocusRequester?,
+    leading: @Composable () -> Unit,
+    onClick: () -> Unit,
+) {
+    FocusCard(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        focusRequester = focusRequester,
+        focusScale = 1.02f,
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { leading() }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = if (selected == true) FontWeight.Bold else FontWeight.Normal,
+                )
+                Text(subtitle, color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+            }
+            if (selected != null) {
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    if (selected) Icons.Filled.RadioButtonChecked else Icons.Filled.RadioButtonUnchecked,
+                    contentDescription = null,
+                    tint = if (selected) MaterialTheme.colorScheme.primary else AppColors.TextSecondary,
+                )
+            }
+        }
     }
 }
 
