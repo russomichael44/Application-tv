@@ -61,7 +61,9 @@ Installateur Windows 10 / 11 (64 bits), compilé automatiquement et publié avec
 - Double-cliquez sur `TVPro-Windows.exe` : l'installation se fait dans votre dossier utilisateur (pas besoin d'être administrateur) et ajoute TVPro au menu Démarrer et sur le Bureau. Une nouvelle version s'installe par-dessus l'ancienne.
 - L'installateur n'est pas signé : Windows peut afficher « Windows a protégé votre ordinateur ». Cliquez sur **Informations complémentaires**, puis **Exécuter quand même**.
 - **VLC est inclus** : rien d'autre à installer. La vidéo s'affiche dans la fenêtre TVPro.
-- Mêmes fonctions que sur Android : playlists Xtream Codes et M3U (plusieurs playlists), TV en direct, films et séries rangés par dossier, recherche, favoris, reprise de lecture, épisode suivant automatique, thèmes, taille du texte, format de l'image, pistes audio et sous-titres, bouton Actualiser. Pas de QR code ni de Chromecast sur PC.
+- Mêmes fonctions que sur Android : playlists Xtream Codes et M3U (plusieurs playlists), TV en direct, films et séries rangés par dossier, recherche, favoris, reprise de lecture, épisode suivant automatique, thèmes, taille du texte, format de l'image, pistes audio et sous-titres, bouton Actualiser. Pas de Chromecast sur PC.
+- **QR code** : l'écran « Nouvelle playlist » affiche un QR code. Scannez-le avec le téléphone (même box / même réseau que le PC), écrivez ou collez vos identifiants, puis « Envoyer sur le PC » : ils s'écrivent dans TVPro, qui se connecte. La première fois, si Windows affiche une alerte du pare-feu pour TVPro, cliquez sur **Autoriser**.
+- **Lecteur externe** : Paramètres → Lecture → Lecteur vidéo. TVPro trouve les lecteurs installés (VLC, MPC-HC, MPC-BE, PotPlayer, SMPlayer, mpv) ou permet de choisir n'importe quel programme (.exe) ; lien pour télécharger VLC. On peut le limiter aux films et séries ou au direct. La liste des chaînes (ou les épisodes suivants) est envoyée au lecteur pour zapper ou enchaîner dedans ; VLC reprend les films là où ils avaient été arrêtés dans TVPro. Pendant la lecture, le bouton « Ouvrir dans… » (touche E) continue la vidéo dans le lecteur externe.
 - Réglages et playlists enregistrés dans `%APPDATA%\TVPro`.
 
 Raccourcis clavier pendant la lecture :
@@ -75,6 +77,7 @@ Raccourcis clavier pendant la lecture :
 | F, F11 ou double-clic sur l'image | Plein écran |
 | M | Couper le son |
 | A | Changer le format de l'image |
+| E | Continuer dans le lecteur externe (s'il est choisi) |
 | Échap | Quitter le plein écran, puis revenir en arrière |
 
 ## Compiler soi-même

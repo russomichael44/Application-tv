@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AspectRatio
@@ -81,6 +82,7 @@ import com.applicationtv.iptv.data.AspectMode
 import com.applicationtv.iptv.desktop.Keys
 import com.applicationtv.iptv.desktop.LocalWindowState
 import com.applicationtv.iptv.desktop.PlayItem
+import com.applicationtv.iptv.desktop.player.ExternalPlayer
 import com.applicationtv.iptv.desktop.player.PlayerController
 import com.applicationtv.iptv.desktop.player.Track
 import com.applicationtv.iptv.desktop.player.Vlc
@@ -127,6 +129,21 @@ fun PlayerScreen(items: List<PlayItem>, startIndex: Int, fromBeginning: Boolean,
         mutableStateOf(windowState.placement.takeIf { it != WindowPlacement.Fullscreen } ?: WindowPlacement.Floating)
     }
     val fullscreen = windowState.placement == WindowPlacement.Fullscreen
+    val toast = LocalToast.current
+    val external = remember { ExternalPlayer.selected() }
+
+    /** Continue la vidéo en cours dans le lecteur externe (VLC…), à la même position. */
+    fun openExternal() {
+        if (external == null) return
+        controller.saveProgress()
+        try {
+            val name = ExternalPlayer.launch(controller.items, controller.index, fromBeginning = false)
+            toast("Lecture dans $name…")
+            exit()
+        } catch (e: Exception) {
+            toast(e.message ?: "Le lecteur externe n'a pas pu s'ouvrir.")
+        }
+    }
 
     fun toggleFullscreen() {
         if (windowState.placement == WindowPlacement.Fullscreen) {
@@ -187,6 +204,7 @@ fun PlayerScreen(items: List<PlayItem>, startIndex: Int, fromBeginning: Boolean,
             Key.F, Key.F11 -> toggleFullscreen()
             Key.M -> controller.toggleMute()
             Key.A -> controller.cycleAspect()
+            Key.E -> openExternal()
             Key.Backspace -> exit()
             Key.Escape -> when {
                 panel != null -> panel = null
@@ -218,6 +236,8 @@ fun PlayerScreen(items: List<PlayItem>, startIndex: Int, fromBeginning: Boolean,
                 panel = panel,
                 onPanel = { kind -> panel = if (panel == kind) null else kind },
                 onFullscreen = { toggleFullscreen() },
+                external = external?.name,
+                onExternal = { openExternal() },
                 onBack = { exit() },
                 onActivity = { showControls() },
             )
@@ -233,6 +253,8 @@ private fun ControlBar(
     panel: SidePanel?,
     onPanel: (SidePanel) -> Unit,
     onFullscreen: () -> Unit,
+    external: String?,
+    onExternal: () -> Unit,
     onBack: () -> Unit,
     onActivity: () -> Unit,
 ) {
@@ -330,6 +352,9 @@ private fun ControlBar(
                     { onPanel(SidePanel.LIST) },
                     selected = panel == SidePanel.LIST,
                 )
+            }
+            if (external != null) {
+                BarButton(Icons.AutoMirrored.Filled.OpenInNew, "Ouvrir dans $external (E)", onExternal)
             }
             BarButton(
                 if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,

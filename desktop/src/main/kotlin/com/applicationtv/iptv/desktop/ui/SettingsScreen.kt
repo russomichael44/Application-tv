@@ -20,14 +20,17 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Speed
@@ -58,13 +61,20 @@ import com.applicationtv.iptv.data.AspectMode
 import com.applicationtv.iptv.data.AudioLanguage
 import com.applicationtv.iptv.data.BackgroundTheme
 import com.applicationtv.iptv.data.BufferSize
+import com.applicationtv.iptv.data.ExternalScope
 import com.applicationtv.iptv.data.FolderSort
 import com.applicationtv.iptv.data.ItemSort
 import com.applicationtv.iptv.data.LiveFormat
+import com.applicationtv.iptv.data.PlayerChoice
 import com.applicationtv.iptv.data.Preferences
 import com.applicationtv.iptv.data.TextSize
 import com.applicationtv.iptv.desktop.Desktop
+import com.applicationtv.iptv.desktop.player.ExternalApp
+import com.applicationtv.iptv.desktop.player.ExternalPlayer
 import com.applicationtv.iptv.desktop.player.Vlc
+import java.awt.FileDialog
+import java.awt.Frame
+import java.io.File
 
 /** Choix en cours d'édition : titre, options et application du choix. */
 private class Choice<T>(
@@ -81,6 +91,7 @@ fun SettingsScreen(onBack: (() -> Unit)?, onPlaylists: () -> Unit) {
     val prefs = settings.preferences
     val toast = LocalToast.current
     var choice by remember { mutableStateOf<Choice<*>?>(null) }
+    var choosePlayer by remember { mutableStateOf(false) }
     fun update(change: (Preferences) -> Preferences) {
         settings.preferences = change(settings.preferences)
     }
@@ -141,6 +152,20 @@ fun SettingsScreen(onBack: (() -> Unit)?, onPlaylists: () -> Unit) {
 
                 item { SectionTitle("Lecture") }
                 item {
+                    SettingRow(Icons.Filled.OndemandVideo, "Lecteur vidéo", playerSummary(prefs) + " – changer ou ajouter VLC") {
+                        choosePlayer = true
+                    }
+                }
+                if (prefs.player == PlayerChoice.EXTERNAL) {
+                    item {
+                        SettingRow(Icons.AutoMirrored.Filled.OpenInNew, "Utiliser le lecteur externe pour", prefs.externalScope.label) {
+                            choice = Choice("Lecteur externe pour", ExternalScope.entries, prefs.externalScope, { it.label }) { p, v ->
+                                p.copy(externalScope = v)
+                            }
+                        }
+                    }
+                }
+                item {
                     SettingRow(Icons.Filled.AspectRatio, "Format de l'image", prefs.aspect.label) {
                         choice = Choice("Format de l'image", AspectMode.entries, prefs.aspect, { it.label }) { p, v -> p.copy(aspect = v) }
                     }
@@ -189,6 +214,13 @@ fun SettingsScreen(onBack: (() -> Unit)?, onPlaylists: () -> Unit) {
         }
     }
 
+    if (choosePlayer) {
+        PlayerDialog(prefs, onDismiss = { choosePlayer = false }) { change ->
+            update(change)
+            choosePlayer = false
+        }
+    }
+
     choice?.let { current ->
         ChoiceDialog(current, onDismiss = { choice = null }) { change ->
             update(change)
@@ -222,6 +254,104 @@ private fun <T> ChoiceDialog(choice: Choice<T>, onDismiss: () -> Unit, onApply: 
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Fermer") } },
     )
+}
+
+private fun playerSummary(prefs: Preferences): String = when (prefs.player) {
+    PlayerChoice.INTERNAL -> "Lecteur intégré (VLC inclus)"
+    PlayerChoice.EXTERNAL -> ExternalPlayer.selected()?.let { "${it.name} (lecteur externe)" }
+        ?: "Lecteur externe introuvable : choisissez-le"
+}
+
+/** Choix du lecteur : intégré, lecteurs trouvés sur le PC, ou autre programme. */
+@Composable
+private fun PlayerDialog(prefs: Preferences, onDismiss: () -> Unit, onApply: ((Preferences) -> Preferences) -> Unit) {
+    val installed = remember { ExternalPlayer.installed() }
+    val custom = prefs.externalPlayer
+        ?.takeIf { path -> File(path).isFile && installed.none { it.path.equals(path, ignoreCase = true) } }
+        ?.let { ExternalApp(ExternalPlayer.nameOf(it), it) }
+    val apps = installed + listOfNotNull(custom)
+    val external = prefs.player == PlayerChoice.EXTERNAL
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Lecteur vidéo") },
+        text = {
+            Column(Modifier.widthIn(min = 420.dp)) {
+                PlayerOption("Lecteur intégré", "VLC inclus, l'image s'affiche dans la fenêtre TVPro", !external) {
+                    onApply { it.copy(player = PlayerChoice.INTERNAL) }
+                }
+                apps.forEach { app ->
+                    val selected = external && prefs.externalPlayer.equals(app.path, ignoreCase = true)
+                    PlayerOption(app.name, app.path, selected) {
+                        onApply { it.copy(player = PlayerChoice.EXTERNAL, externalPlayer = app.path) }
+                    }
+                }
+                if (apps.isEmpty()) {
+                    Text(
+                        "Aucun autre lecteur vidéo trouvé sur ce PC.",
+                        color = AppColors.TextSecondary,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                }
+                TextButton(onClick = {
+                    chooseProgram()?.let { path ->
+                        onApply { it.copy(player = PlayerChoice.EXTERNAL, externalPlayer = path) }
+                    }
+                }) {
+                    Icon(Icons.Filled.FolderOpen, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Choisir un autre programme (.exe)…")
+                }
+                if (apps.none { it.name == "VLC" }) {
+                    TextButton(onClick = { ExternalPlayer.openVlcDownload() }) {
+                        Icon(Icons.Filled.Download, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Télécharger VLC (gratuit) – puis revenez ici le choisir")
+                    }
+                }
+                Text(
+                    "Avec un lecteur externe, la liste des chaînes (ou les épisodes suivants) est envoyée au lecteur : " +
+                        "on peut zapper ou enchaîner les épisodes dedans. VLC reprend les films là où vous les aviez " +
+                        "arrêtés dans TVPro, mais la position n'est pas mémorisée en retour.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppColors.TextSecondary,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Fermer") } },
+    )
+}
+
+@Composable
+private fun PlayerOption(title: String, detail: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = onClick)
+        Spacer(Modifier.width(8.dp))
+        Column {
+            Text(title, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
+        }
+    }
+}
+
+/** Fenêtre Windows « Ouvrir » pour choisir le programme du lecteur. */
+private fun chooseProgram(): String? {
+    val dialog = FileDialog(null as Frame?, "Choisir le lecteur vidéo (.exe)", FileDialog.LOAD)
+    System.getenv("ProgramFiles")?.let { dialog.directory = it }
+    dialog.file = "*.exe"
+    dialog.setFilenameFilter { _, name -> name.endsWith(".exe", ignoreCase = true) }
+    dialog.isVisible = true
+    val name = dialog.file ?: return null
+    val file = File(dialog.directory, name)
+    return file.absolutePath.takeIf { file.isFile && name.endsWith(".exe", ignoreCase = true) }
 }
 
 @Composable

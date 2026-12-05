@@ -20,6 +20,8 @@ import com.applicationtv.iptv.data.StreamItem
 import com.applicationtv.iptv.desktop.Desktop
 import com.applicationtv.iptv.desktop.Keys
 import com.applicationtv.iptv.desktop.Navigator
+import com.applicationtv.iptv.desktop.PlayItem
+import com.applicationtv.iptv.desktop.player.ExternalPlayer
 import com.applicationtv.iptv.desktop.Screen
 import kotlinx.coroutines.launch
 
@@ -67,6 +69,21 @@ private fun startScreen(): Screen = when {
 @Composable
 private fun ScreenContent(screen: Screen, nav: Navigator) {
     val back: (() -> Unit)? = if (nav.canGoBack) ({ nav.back() }) else null
+    val toast = LocalToast.current
+
+    /** Lecteur intégré, ou lecteur externe (VLC…) s'il est choisi dans les paramètres. */
+    fun play(items: List<PlayItem>, index: Int, fromBeginning: Boolean = false) {
+        if (items.isEmpty()) return
+        if (ExternalPlayer.shouldUse(items[index])) {
+            try {
+                toast("Lecture dans ${ExternalPlayer.launch(items, index, fromBeginning)}…")
+                return
+            } catch (e: Exception) {
+                toast("${e.message} Lecture avec le lecteur intégré.")
+            }
+        }
+        nav.go(Screen.Player(items, index, fromBeginning))
+    }
 
     fun openItem(item: StreamItem) {
         when (item.type) {
@@ -111,17 +128,17 @@ private fun ScreenContent(screen: Screen, nav: Navigator) {
             folder = screen.folder,
             onBack = back,
             onOpenItem = ::openItem,
-            onPlay = { items, index -> nav.go(Screen.Player(items, index)) },
+            onPlay = { items, index -> play(items, index) },
         )
         is Screen.Movie -> MovieScreen(
             item = screen.item,
             onBack = back,
-            onPlay = { item, fromBeginning -> nav.go(Screen.Player(listOf(item), 0, fromBeginning)) },
+            onPlay = { item, fromBeginning -> play(listOf(item), 0, fromBeginning) },
         )
         is Screen.Series -> SeriesScreen(
             item = screen.item,
             onBack = back,
-            onPlay = { items, index -> nav.go(Screen.Player(items, index)) },
+            onPlay = { items, index -> play(items, index) },
         )
         is Screen.Player -> PlayerScreen(
             items = screen.items,
