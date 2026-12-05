@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>TVPro – saisie des identifiants</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: linear-gradient(160deg, #0b1630, #1b1446);
+    color: #fff;
+  }
+  main { max-width: 480px; margin: 0 auto; padding: 24px 18px 40px; }
+  h1 { margin: 0; font-size: 30px; }
+  .sub { color: #c9d2e3; margin: 6px 0 20px; line-height: 1.4; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 18px; }
+  .tabs button {
+    flex: 1; padding: 12px; border-radius: 24px; border: 1px solid #3b4a6b;
+    background: #18233d; color: #fff; font-size: 16px;
+  }
+  .tabs button.on { background: #3d6df2; border-color: #3d6df2; font-weight: 700; }
+  label { display: block; margin-bottom: 14px; font-size: 14px; color: #c9d2e3; }
+  input, textarea {
+    display: block; width: 100%; margin-top: 6px; padding: 13px 12px;
+    border-radius: 10px; border: 1px solid #3b4a6b; background: #101a30;
+    color: #fff; font-size: 17px; font-family: inherit;
+  }
+  textarea { resize: vertical; }
+  input:focus, textarea:focus { outline: 2px solid #3d6df2; border-color: #3d6df2; }
+  .paste { border: 1px dashed #5a6c94; border-radius: 12px; padding: 12px; margin-bottom: 18px; background: #121d36; }
+  .paste label { margin-bottom: 0; }
+  .hint { font-size: 13px; color: #9aa7c0; margin: 6px 0 0; }
+  .pw { position: relative; display: block; }
+  .pw input { padding-right: 96px; }
+  .pw button {
+    position: absolute; right: 6px; bottom: 6px; padding: 8px 10px; border-radius: 8px;
+    border: 0; background: #2a3a5e; color: #fff; font-size: 14px;
+  }
+  #send {
+    width: 100%; padding: 16px; margin-top: 8px; border: 0; border-radius: 14px;
+    background: #3d6df2; color: #fff; font-size: 18px; font-weight: 700;
+  }
+  #send:disabled { opacity: .6; }
+  #status { margin-top: 16px; padding: 0; border-radius: 12px; line-height: 1.45; font-size: 16px; }
+  #status.wait, #status.ok, #status.err { padding: 14px; }
+  #status.wait { background: #22304f; }
+  #status.ok { background: #0f5b3f; }
+  #status.err { background: #6b1f2a; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>TVPro</h1>
+  <p class="sub">Écrivez ou collez vos identifiants : ils s'écrivent automatiquement dans l'application sur la TV.</p>
+
+  <div class="tabs">
+    <button type="button" id="tab-xtream">Xtream Codes</button>
+    <button type="button" id="tab-m3u">Lien M3U</button>
+  </div>
+
+  <form id="form" autocomplete="off">
+    <div class="paste">
+      <label for="paste">Coller vos identifiants (facultatif)</label>
+      <textarea id="paste" rows="3" autocapitalize="off" autocorrect="off" spellcheck="false"
+        placeholder="Collez ici le lien ou le message reçu de votre fournisseur"></textarea>
+      <p class="hint" id="paste-hint">Les champs ci-dessous se remplissent tout seuls.</p>
+    </div>
+
+    <div id="part-xtream">
+      <label>URL du serveur
+        <input id="server" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" value="__SERVEUR__">
+      </label>
+      <label>Nom d'utilisateur
+        <input id="username" autocapitalize="off" autocorrect="off" spellcheck="false">
+      </label>
+      <label>Mot de passe
+        <span class="pw">
+          <input id="password" type="password" autocapitalize="off" autocorrect="off" spellcheck="false">
+          <button type="button" id="show">Afficher</button>
+        </span>
+      </label>
+    </div>
+
+    <div id="part-m3u" hidden>
+      <label>Lien M3U
+        <textarea id="m3uUrl" rows="4" autocapitalize="off" autocorrect="off" spellcheck="false"
+          placeholder="http://…/get.php?username=…&amp;password=…&amp;type=m3u_plus"></textarea>
+      </label>
+    </div>
+
+    <label>Nom de la playlist (facultatif)
+      <input id="name" placeholder="Ex. : Salon, Sport…">
+    </label>
+
+    <button id="send" type="submit">Envoyer sur la TV</button>
+    <p id="status" role="status" aria-live="polite"></p>
+  </form>
+</main>
+
+<script>
+(function () {
+  var mode = '__MODE__' === 'm3u' ? 'm3u' : 'xtream';
+  var el = function (id) { return document.getElementById(id); };
+  var server = el('server'), username = el('username'), password = el('password');
+  var m3uUrl = el('m3uUrl'), name = el('name'), send = el('send'), statusBox = el('status');
+
+  function setMode(next) {
+    mode = next;
+    el('tab-xtream').className = mode === 'xtream' ? 'on' : '';
+    el('tab-m3u').className = mode === 'm3u' ? 'on' : '';
+    el('part-xtream').hidden = mode !== 'xtream';
+    el('part-m3u').hidden = mode !== 'm3u';
+  }
+  function showStatus(text, kind) {
+    statusBox.textContent = text;
+    statusBox.className = kind || '';
+  }
+  el('tab-xtream').onclick = function () { setMode('xtream'); };
+  el('tab-m3u').onclick = function () { setMode('m3u'); };
+  el('show').onclick = function () {
+    var hidden = password.type === 'password';
+    password.type = hidden ? 'text' : 'password';
+    this.textContent = hidden ? 'Masquer' : 'Afficher';
+  };
+  setMode(mode);
+
+  // ---------------------------------------------------------------- Coller
+  function normalize(text) {
+    return text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+      .replace(/[’`]/g, "'").replace(/[^a-z' ]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  var USER = ["nom d'utilisateur", "nom utilisateur", 'utilisateur', 'username', 'user name', 'user', 'login', 'identifiant', 'id'];
+  var PASS = ['mot de passe', 'mdp', 'password', 'pass', 'pwd', 'passe'];
+  var HOST = ['url du serveur', 'serveur', 'server url', 'server', 'url', 'host', 'hote', 'portal', 'portail', 'dns', 'adresse'];
+
+  // Valeur d'une ligne « Nom : valeur » dont le nom fait partie de [names].
+  function field(text, names) {
+    var lines = text.split(/\r?\n/);
+    for (var i = 0; i < lines.length; i++) {
+      var match = lines[i].match(/^([^:=]{1,40}?)\s*[:=]\s*(.+)$/);
+      if (match && names.indexOf(normalize(match[1])) >= 0) return match[2].trim();
+    }
+    return '';
+  }
+  function withScheme(host) {
+    return /^https?:\/\//i.test(host) ? host : 'http://' + host;
+  }
+  function parsePasted(text) {
+    text = text.trim();
+    if (!text) return '';
+    var link = (text.match(/https?:\/\/[^\s"'<>]+/i) || [])[0];
+    // 1. Lien contenant le nom d'utilisateur et le mot de passe (get.php, player_api.php…)
+    if (link) {
+      try {
+        var url = new URL(link);
+        var u = url.searchParams.get('username'), p = url.searchParams.get('password');
+        if (u && p) {
+          setMode('xtream');
+          server.value = url.protocol + '//' + url.host + '/';
+          username.value = u;
+          password.value = p;
+          m3uUrl.value = link;
+          return 'Serveur, nom d\'utilisateur et mot de passe trouvés dans le lien.';
+        }
+      } catch (e) { /* lien invalide */ }
+    }
+    // 2. Message du fournisseur : « Utilisateur : … », « Mot de passe : … », « URL : … »
+    var u2 = field(text, USER), p2 = field(text, PASS), h2 = field(text, HOST);
+    if (u2 || p2) {
+      setMode('xtream');
+      if (u2) username.value = u2;
+      if (p2) password.value = p2;
+      if (h2) server.value = withScheme(h2.split(/\s/)[0]);
+      return 'Identifiants trouvés : vérifiez-les puis touchez « Envoyer sur la TV ».';
+    }
+    // 3. Un lien seul : liste M3U
+    if (link) {
+      setMode('m3u');
+      m3uUrl.value = link;
+      return 'Lien M3U ajouté.';
+    }
+    return 'Rien de reconnu : remplissez les champs ci-dessous.';
+  }
+  el('paste').addEventListener('input', function () {
+    var found = parsePasted(this.value);
+    el('paste-hint').textContent = found || 'Les champs ci-dessous se remplissent tout seuls.';
+  });
+
+  // ---------------------------------------------------------------- Envoi
+  var endpoint = location.pathname.replace(/\/+$/, '') + '/envoyer';
+  el('form').addEventListener('submit', function (event) {
+    event.preventDefault();
+    if (mode === 'xtream' && (!server.value.trim() || !username.value.trim() || !password.value)) {
+      showStatus('Remplissez l\'URL du serveur, le nom d\'utilisateur et le mot de passe.', 'err');
+      return;
+    }
+    if (mode === 'm3u' && !m3uUrl.value.trim()) {
+      showStatus('Collez le lien de votre liste M3U.', 'err');
+      return;
+    }
+    var body = new URLSearchParams();
+    body.set('mode', mode);
+    body.set('name', name.value);
+    body.set('server', server.value.trim() ? withScheme(server.value.trim()) : '');
+    body.set('username', username.value);
+    body.set('password', password.value);
+    body.set('m3uUrl', m3uUrl.value);
+    send.disabled = true;
+    showStatus(mode === 'm3u' ? 'Envoyé ! La TV télécharge la liste…' : 'Envoyé ! Connexion en cours sur la TV…', 'wait');
+    fetch(endpoint, { method: 'POST', body: body })
+      .then(function (response) { return response.json(); })
+      .then(function (reply) {
+        showStatus((reply.ok ? '✓ ' : '') + reply.message, reply.ok ? 'ok' : 'err');
+      })
+      .catch(function () {
+        showStatus('La TV ne répond pas. Vérifiez que le téléphone est sur le même Wi-Fi que la TV, ' +
+          'que l\'écran de saisie est ouvert sur la TV, puis scannez à nouveau le QR code.', 'err');
+      })
+      .then(function () { send.disabled = false; });
+  });
+})();
+</script>
+</body>
+</html>

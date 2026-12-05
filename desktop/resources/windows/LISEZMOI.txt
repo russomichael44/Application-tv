@@ -1,0 +1,2 @@
+Le dossier « vlc » (libvlc.dll, libvlccore.dll et plugins) est ajouté ici
+automatiquement par la compilation GitHub Actions avant de créer l'installateur.
