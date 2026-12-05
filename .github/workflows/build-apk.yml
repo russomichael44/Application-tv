@@ -99,8 +99,9 @@ jobs:
 
       - name: Tester et compiler l'installateur
         run: |
-          ./gradlew -p desktop --no-daemon --stacktrace test packageExe \
-            || { sleep 30; ./gradlew -p desktop --no-daemon --stacktrace test packageExe; }
+          # createDistributable : application prête à lancer (pour l'auto-test), packageExe : installateur.
+          ./gradlew -p desktop --no-daemon --stacktrace test createDistributable packageExe \
+            || { sleep 30; ./gradlew -p desktop --no-daemon --stacktrace test createDistributable packageExe; }
 
       # Vérifie l'application installée : VLC se charge et lit un son, les réglages s'enregistrent.
       - name: Auto-test de l'application
